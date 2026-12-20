@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Deutsch im Kontext — Вивчення слів і граматики в реченнях</title>
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -14,27 +14,27 @@
         <span class="brand-badge">DE</span>
         <div>
           <h1 class="brand-title">Deutsch im Kontext</h1>
-          <p class="brand-subtitle">Слова у формах · Граматичні підтеми · Фонове аудіо</p>
+          <p class="brand-subtitle">Слова в реченнях · 13 контекстних вправ · 9 граматичних розділів</p>
         </div>
       </div>
 
-      <!-- Перемикач 3 варіантів інтерфейсу -->
+      <!-- Перемикач 3 варіантів інтерфейсу карток -->
       <div class="ui-switcher" role="group" aria-label="Вибір дизайну інтерфейсу">
         <span class="ui-switcher-label">Вигляд:</span>
-        <button class="ui-switch-btn" data-theme="v1" title="Двоколонкова сітка карток (оригінальний макет)">
-          1 · Класична сітка
+        <button class="ui-switch-btn" data-theme="v1" title="Двоколонкова сітка карток">
+          1 · Сітка
         </button>
-        <button class="ui-switch-btn active" data-theme="v2" title="Простий і теплий режим: одне слово в фокусі + зручний список зліва">
-          2 · Дружелюбний фокус
+        <button class="ui-switch-btn active" data-theme="v2" title="Одне слово в фокусі + список зліва">
+          2 · Фокус
         </button>
-        <button class="ui-switch-btn" data-theme="v3" title="3 рівні складності розташовані горизонтально зліва направо">
-          3 · Три сходинки
+        <button class="ui-switch-btn" data-theme="v3" title="3 рівні складності зліва направо">
+          3 · Сходинки
         </button>
       </div>
 
       <nav class="main-tabs" role="tablist">
         <button class="tab-btn active" data-tab="all" id="tab-all">
-          Усі <span class="tab-count" id="count-all">0</span>
+          📇 Картки <span class="tab-count" id="count-all">0</span>
         </button>
         <button class="tab-btn" data-tab="word_list" id="tab-words">
           🗂 Словник
@@ -42,15 +42,26 @@
         <button class="tab-btn" data-tab="grammar_topic" id="tab-grammar">
           ⚡ Підтеми
         </button>
-        <button class="tab-btn" data-tab="review" id="tab-review">Повторити сьогодні</button>
+        <button class="tab-btn tab-btn-highlight" data-tab="workbench" id="tab-workbench">
+          🏋️ Вправи (13)
+        </button>
+        <button class="tab-btn tab-btn-highlight" data-tab="grammar_labs" id="tab-grammar-labs">
+          📚 Граматика (9×5)
+        </button>
+        <button class="tab-btn" data-tab="vocab_db" id="tab-vocab-db">
+          📖 База слів &amp; Радар
+        </button>
+        <button class="tab-btn" data-tab="review" id="tab-review">
+          🔁 Повторити сьогодні
+        </button>
         <button class="tab-btn tab-btn-accent" data-tab="builder" id="tab-builder">
-          ➕ Додати слова
+          ➕ AI &amp; MP3
         </button>
       </nav>
     </div>
   </header>
 
-  <!-- Панель фільтрів і налаштувань відображення -->
+  <!-- Панель фільтрів і налаштувань відображення карток -->
   <section class="controls-bar" id="study-controls">
     <div class="controls-inner">
       <div class="filter-group">
@@ -90,8 +101,8 @@
 
   <!-- Основний контент -->
   <main class="main-container">
+    <!-- 1. ПЕРЕГЛЯД КАРТОК РЕЧЕНЬ -->
     <div id="study-view" class="study-layout">
-      <!-- Бокова панель слів (використовується у Варіанті 2 «Дружелюбний фокус») -->
       <aside id="focus-sidebar" class="focus-sidebar">
         <div class="focus-sidebar-header">
           <span class="sidebar-title">Слова в наборі</span>
@@ -100,7 +111,6 @@
         <div id="focus-word-list" class="focus-word-list"></div>
       </aside>
 
-      <!-- Контейнер карток + навігація для фокус-режиму -->
       <div class="study-stage">
         <div id="focus-nav-bar" class="focus-nav-bar">
           <button class="focus-nav-btn" id="btn-focus-prev">← Попереднє слово</button>
@@ -112,8 +122,138 @@
       </div>
     </div>
 
+    <!-- 2. КОМБАЙН КОНТЕКСТНИХ ВПРАВ (13 окремих підвкладок + Драбинка) -->
+    <section id="workbench-view" class="workbench-section hidden">
+      <div class="wb-header-bar">
+        <div>
+          <h2>🏋️ Комбайн контекстних вправ</h2>
+          <p class="panel-hint">Кожна вправа винесена в окрему підвкладку для живого тестування й відлагодження. Жодних штучно зламаних речень — тільки правильна німецька в контексті.</p>
+        </div>
+        <div class="wb-global-controls">
+          <label class="control-label" for="wb-category-filter">Категорія:</label>
+          <select id="wb-category-filter" class="control-select">
+            <option value="all">Усі картки бази</option>
+          </select>
+          <label class="toggle-pill wb-ladder-toggle" title="У режимі Драбинки тренажер проводить одне слово послідовно через просте → середнє → складніше речення">
+            <input type="checkbox" id="wb-ladder-check" />
+            <span>🪜 Режим «Драбинка» (3 рівні слова підряд)</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- 13 підвкладок вправ -->
+      <div id="wb-subtabs" class="subtabs-strip" role="tablist"></div>
+
+      <!-- Робоча сцена поточної вправи -->
+      <div id="wb-stage" class="builder-panel wb-stage-card"></div>
+    </section>
+
+    <!-- 3. ГРАМАТИЧНІ РОЗДІЛИ (9 розділів × 5 підвправ у кожному) -->
+    <section id="grammar-labs-view" class="workbench-section hidden">
+      <div class="wb-header-bar">
+        <div>
+          <h2>📚 Окремі граматичні розділи (9 тем × 5 вправ)</h2>
+          <p class="panel-hint">Спеціалізовані тренажери на кожну болючу тему німецької граматики, побудовані на лексиці з твого словника.</p>
+        </div>
+      </div>
+
+      <div class="gl-layout">
+        <!-- Ліва колонка: 9 розділів -->
+        <aside id="gl-modules-nav" class="gl-modules-nav"></aside>
+
+        <!-- Права частина: 5 підвкладок обраного розділу + тренажер + слова користувача з цієї теми -->
+        <div class="gl-main-col">
+          <div id="gl-module-header" class="builder-header-card gl-rule-banner"></div>
+          <div id="gl-subtabs" class="subtabs-strip"></div>
+          <div id="gl-stage" class="builder-panel wb-stage-card"></div>
+          <details class="builder-panel gl-vocab-drawer">
+            <summary class="complexity-summary">
+              <span class="complexity-arrow">▶</span>
+              <strong id="gl-vocab-drawer-title">Слова з твого словника, що належать до цього розділу</strong>
+            </summary>
+            <div id="gl-user-words-chips" class="gl-words-chips"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. БАЗА СЛІВ (368+) + ФРАЗА З ЖИТТЯ + РАДАР ОСОБИСТИХ ГРАБЛІВ -->
+    <section id="vocab-db-view" class="workbench-section hidden">
+      <div class="subtabs-strip" id="vdb-top-subtabs">
+        <button class="subtab-pill active" data-vdb-tab="dict">📖 Головний словник (<span id="vdb-total-count">0</span>)</button>
+        <button class="subtab-pill" data-vdb-tab="live">⚡ Додати «Фразу з життя»</button>
+        <button class="subtab-pill" data-vdb-tab="radar">🎯 Радар особистих граблів</button>
+      </div>
+
+      <!-- Підвкладка 4.1: Словник за частинами мови -->
+      <div id="vdb-panel-dict" class="builder-panel">
+        <div class="vdb-toolbar">
+          <div class="subtabs-strip compact" id="vdb-pos-tabs">
+            <button class="subtab-pill active" data-pos="all">Усі</button>
+            <button class="subtab-pill" data-pos="noun">Іменники</button>
+            <button class="subtab-pill" data-pos="verb">Дієслова</button>
+            <button class="subtab-pill" data-pos="adj">Прикметники</button>
+            <button class="subtab-pill" data-pos="adv">Прислівники</button>
+            <button class="subtab-pill" data-pos="question">Питальні</button>
+            <button class="subtab-pill" data-pos="connector">Зв'язки</button>
+            <button class="subtab-pill" data-pos="phrase">Фрази</button>
+          </div>
+          <div class="vdb-filters-right">
+            <select id="vdb-status-filter" class="control-select">
+              <option value="all">Усі статуси</option>
+              <option value="learning">🔥 Вчу зараз (є речення)</option>
+              <option value="backlog">⏳ У черзі</option>
+              <option value="mastered">✅ Вивчено</option>
+            </select>
+            <input type="search" id="vdb-search" class="control-input" placeholder="Пошук серед усіх 368+ слів..." />
+          </div>
+        </div>
+        <div id="vdb-table-wrap" class="vdb-table-wrap"></div>
+      </div>
+
+      <!-- Підвкладка 4.2: Швидке захоплення «Фраза з життя» -->
+      <div id="vdb-panel-live" class="builder-panel hidden">
+        <div class="panel-step-badge">Живий контекст з уроків, переписки чи серіалів</div>
+        <h3>⚡ Зберегти власну живу німецьку фразу</h3>
+        <p class="panel-hint">Почув класне речення на уроці чи в житті? Встав сюди — база автоматично підсвітить у ньому слова з твого словника і згенерує озвучку Edge-TTS.</p>
+        <div class="form-row">
+          <label for="live-de-input">Німецьке речення:</label>
+          <input type="text" id="live-de-input" class="control-input full-width" placeholder="Наприклад: Ruf mich bitte kurz an, bevor du losfährst!" />
+        </div>
+        <div class="form-row">
+          <label for="live-uk-input">Український переклад:</label>
+          <input type="text" id="live-uk-input" class="control-input full-width" placeholder="Наприклад: Набери мене, будь ласка, коротко, перш ніж вирушиш!" />
+        </div>
+        <div class="builder-columns">
+          <div class="form-row">
+            <label for="live-focus-input">Головне слово / вираз (опціонально):</label>
+            <input type="text" id="live-focus-input" class="control-input full-width" placeholder="Наприклад: losfahren" />
+          </div>
+          <div class="form-row">
+            <label for="live-note-input">Граматична замітка для себе (опціонально):</label>
+            <input type="text" id="live-note-input" class="control-input full-width" placeholder="Наприклад: Після bevor префікс los- не відділяється!" />
+          </div>
+        </div>
+        <div class="form-actions">
+          <button class="btn-primary" id="btn-save-live-phrase">💾 Зберегти фразу та озвучити</button>
+        </div>
+        <div id="live-phrase-status" class="status-box hidden"></div>
+      </div>
+
+      <!-- Підвкладка 4.3: Радар особистих граблів -->
+      <div id="vdb-panel-radar" class="builder-panel hidden">
+        <div class="panel-step-badge">Аналітика помилок під час проходження вправ</div>
+        <h3>🎯 Радар моїх граблів</h3>
+        <div id="radar-content"></div>
+      </div>
+    </section>
+
+    <!-- 5. ІНТЕРВАЛЬНЕ ПОВТОРЕННЯ (оновлено: ротує всі 3 рівні складності!) -->
     <section id="review-view" class="builder-panel review-panel hidden" aria-labelledby="review-title">
-      <h2 id="review-title" tabindex="-1">Повторити сьогодні</h2>
+      <div class="wb-header-bar">
+        <h2 id="review-title" tabindex="-1">🔁 Повторити сьогодні</h2>
+        <span id="review-level-indicator" class="panel-step-badge"></span>
+      </div>
       <div class="review-controls">
         <label for="review-mode">Режим</label>
         <select id="review-mode" class="control-select">
@@ -139,22 +279,28 @@
       </div>
     </section>
 
-    <!-- Вкладка: AI Конструктор та Імпорт JSON (Напівавтоматичний режим) -->
+    <!-- 6. AI КОНСТРУКТОР, ІМПОРТ JSON ТА ЕКСПОРТ MP3-УРОКУ -->
     <div id="builder-view" class="builder-view hidden">
-      <div class="builder-header-card">
-        <h2>Напівавтоматичний генератор навчальних матеріалів</h2>
-        <p>
-          Ви можете скинути список слів або назву граматичної підтеми прямо <strong>мені в чат Antigravity</strong>
-          (я сам згенерую картки й озвучку за регламентом <code>docs/CONTENT_GENERATION_GUIDE.md</code>),
-          або згенерувати готовий промпт нижче для <strong>Codex / ChatGPT / Claude</strong> і вставити отриманий JSON.
-        </p>
+      <div class="builder-header-card mp3-export-banner">
+        <div>
+          <h2>🎧 Експорт «Кишеньковий MP3-урок на телефон»</h2>
+          <p>Склей усі озвучені речення з паузами тиші в <strong>один готовий MP3-файл</strong>, щоб слухати в дорозі чи на прогулянці без інтернету.</p>
+        </div>
+        <div class="mp3-export-controls">
+          <select id="mp3-pattern-select" class="control-select">
+            <option value="random_word_3">🎲 Рандом слів · по 3 нім. речення</option>
+            <option value="recall">🎯 УКР → Пауза → НІМ (0.8x) → НІМ (1.0x)</option>
+            <option value="immersion">🎧 НІМ (1.0x) → УКР → НІМ (1.0x)</option>
+          </select>
+          <button class="btn-primary" id="btn-download-mp3">⬇ Скачати MP3-урок</button>
+        </div>
       </div>
 
       <div class="builder-columns">
         <!-- Ліва колонка: Крок 1 — Створення промпту -->
         <div class="builder-panel">
-          <div class="panel-step-badge">Крок 1 · Формування завдання для ШІ</div>
-          <h3>Створити промпт із вашим активним словником ($i+1$)</h3>
+          <div class="panel-step-badge">Крок 1 · Smart i+1 Промпт-генератор</div>
+          <h3>Створити промпт для ШІ (з перехресним словником)</h3>
 
           <div class="form-row">
             <label>Тип генерації:</label>
@@ -178,10 +324,10 @@
               <option value="">— Оберіть шаблон або введіть власні слова нижче —</option>
               <option value="preset_strong_e_i">Сильні дієслова зі зміною голосної e → i / ie (geben, helfen, sprechen, sehen, nehmen)</option>
               <option value="preset_strong_a_ae">Сильні дієслова зі зміною a → ä (fahren, schlafen, tragen, waschen, einladen)</option>
-              <option value="preset_modals">Модальні дієслова в Präsens, Präteritum та з інфінітивною рамкою (können, müssen, wollen, dürfen, sollen)</option>
-              <option value="preset_dativ_verbs">Дієслова, що вимагають Dativ (helfen, danken, gehören, gefallen, antworten, glauben)</option>
-              <option value="preset_rektion">Дієслова з фіксованими прийменниками (warten auf + Akk, denken an + Akk, sich freuen auf/über, träumen von + Dat)</option>
-              <option value="preset_wechsel">Прийменники подвійного керування Wechselpräpositionen (in, auf, an, під, над: Wo? Dativ vs Wohin? Akkusativ)</option>
+              <option value="preset_modals">Модальні дієслова в Präsens, Präteritum та з інфінітивною рамкою</option>
+              <option value="preset_dativ_verbs">Дієслова, що вимагають Dativ (helfen, danken, gehören, gefallen, antworten)</option>
+              <option value="preset_rektion">Дієслова з фіксованими прийменниками (warten auf + Akk, denken an + Akk)</option>
+              <option value="preset_wechsel">Wechselpräpositionen (Wo? Dativ vs Wohin? Akkusativ)</option>
             </select>
           </div>
 
@@ -202,14 +348,14 @@
               id="builder-words"
               class="control-textarea"
               rows="4"
-              placeholder="Наприклад: der Tisch, legen, лежати (liegen), ставити (stellen), стояти (stehen) — показати різницю Wo? (Dativ) та Wohin? (Akkusativ)"
+              placeholder="Наприклад: der Tisch, legen, liegen, stellen, stehen — показати різницю Wo? (Dativ) та Wohin? (Akkusativ)"
             ></textarea>
           </div>
 
           <div class="form-row checkbox-row">
             <label>
               <input type="checkbox" id="builder-include-vocab" checked />
-              Автоматично додати в промпт уже наявні в базі слова (метод $i+1$), щоб ШІ комбінував їх у реченнях
+              Smart $i+1$ Sampler: додати пріоритетну вибірку слів із твого словника для перехресних речень
             </label>
           </div>
 
@@ -223,7 +369,7 @@
           </div>
 
           <div class="form-row">
-            <label for="prompt-output">Готовий промпт (скопіюйте в Codex / ChatGPT або сюди в чат):</label>
+            <label for="prompt-output">Готовий промпт (компактні нормалізовані попапи + перехресні слова):</label>
             <textarea id="prompt-output" class="control-textarea code-textarea" rows="8" readonly placeholder="Натисніть «Згенерувати покроковий промпт»..."></textarea>
           </div>
         </div>
@@ -233,7 +379,7 @@
           <div class="panel-step-badge">Крок 2 · Імпорт та автоматична озвучка</div>
           <h3>Вставте згенерований JSON-пакет</h3>
           <p class="panel-hint">
-            Після того як модель згенерує JSON за схемою, вставте його сюди. Додаток збереже картки у базу SQLite і автоматично синтезує німецьку (1.0x та 0.8x) і українську озвучку через <code>Edge-TTS</code>.
+            Підтримуються як повні, так і компактні JSON-пакети (де відомі слова підтягують свій попап із таблиці <code>words</code> автоматично).
           </p>
 
           <div class="form-row">
@@ -248,7 +394,7 @@
           <div class="form-row checkbox-row">
             <label>
               <input type="checkbox" id="import-run-tts" checked />
-              Одразу згенерувати MP3 озвучку для всіх нових речень (Edge-TTS)
+              Одразу згенерувати MP3 озвучку паралельно (Edge-TTS ×4)
             </label>
           </div>
 
@@ -280,6 +426,9 @@
           ▶
         </button>
         <button class="player-btn" id="btn-next" title="Наступне речення (→)">⏭</button>
+        <button class="player-btn" id="btn-open-pip" title="Відкрити міні-вікно плеєра поверх усіх вікон (Picture-in-Picture)">
+          ⧉
+        </button>
       </div>
 
       <div class="player-now-playing">
@@ -297,11 +446,12 @@
         <div class="player-setting-item">
           <label for="audio-pattern-select">Режим:</label>
           <select id="audio-pattern-select" class="dock-select">
-            <option value="random_word_3" selected>🎲 Рандом слів · по 3 нім. речення підряд</option>
+            <option value="random_word_3" selected>🎲 Рандом слів · по 3 нім. речення</option>
+            <option value="micro_pimsleur">🧠 Мікро-Пімслер (УКР → Підказка → НІМ)</option>
             <option value="recall">🎯 УКР → Пауза → НІМ (0.8x) → НІМ (1.0x)</option>
             <option value="immersion">🎧 НІМ (1.0x) → УКР → НІМ (1.0x)</option>
             <option value="de_only">🇩🇪 Послідовно: НІМ (0.8x → 1.0x)</option>
-            <option value="de_fast">⚡ Послідовно: Тільки НІМ (1.0x підряд)</option>
+            <option value="de_fast">⚡ Послідовно: Тільки НІМ (1.0x)</option>
           </select>
         </div>
 
@@ -325,6 +475,10 @@
   </footer>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/app.js?v=5"></script>
+  <script src="/static/modules/exercises_workbench.js?v=6"></script>
+  <script src="/static/modules/grammar_labs.js?v=6"></script>
+  <script src="/static/modules/vocab_radar.js?v=6"></script>
+  <script src="/static/modules/pip_and_export.js?v=6"></script>
+  <script src="/static/app.js?v=6"></script>
 </body>
 </html>

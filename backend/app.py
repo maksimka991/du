@@ -2,13 +2,21 @@ from pathlib import Path
 from typing import Dict, Any, Optional, List
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel
 
 from backend.database import (
     init_db,
     get_all_cards,
+    get_cards_metadata,
     get_known_vocabulary,
+    sample_vocab_for_prompt,
+    get_dictionary_words,
+    update_word_record,
+    sync_master_vocabulary,
+    add_live_phrase,
+    record_exercise_attempt,
+    get_mistake_radar,
     import_pack_data,
     update_card_status,
 )
@@ -19,15 +27,20 @@ from backend.tts_service import (
     VOICE_DE_MALE,
     VOICE_UK,
 )
-
 from backend.pack import parse_pack
 from backend.review import Rating, get_review_queue, record_review
+from backend.exercise_engine import (
+    build_context_exercises,
+    get_grammar_labs_overview,
+    get_grammar_lab_detail,
+)
+from backend.mp3_exporter import build_mp3_lesson
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
 STARTER_PACK_PATH = BASE_DIR / "data" / "packs" / "starter_pack.json"
 
-app = FastAPI(title="Deutsch im Kontext — Навчальний додаток")
+app = FastAPI(title="Deutsch im Kontext — Навчальний комбайн")
 
 
 @app.middleware("http")
@@ -45,8 +58,29 @@ class CardStatusUpdate(BaseModel):
     is_favorite: Optional[int] = None
 
 
+class WordStatusUpdate(BaseModel):
+    status: Optional[str] = None
+    is_favorite: Optional[int] = None
+
+
+class LivePhraseRequest(BaseModel):
+    de: str
+    uk: str
+    focus_word: str = ""
+    note: str = ""
+    generate_tts: bool = True
+
+
+class ExerciseAttemptRequest(BaseModel):
+    exercise_type: str
+    is_correct: bool
+    module_slug: str = ""
+    word_lemma: str = ""
+    grammar_tag: str = ""
+
+
 class PromptBuildRequest(BaseModel):
-    mode: str = "word_list"  # "word_list" or "grammar_topic"
+    mode: str = "word_list"
     category_name: str = "Нова підбірка"
     user_input: str
     include_known_vocab: bool = True
@@ -62,6 +96,7 @@ class OnDemandTTSRequest(BaseModel):
     text: str
     lang: str = "de"
     slow: bool = False
+    clean_lemma: bool = False
 
 
 class ReviewRequest(BaseModel):
@@ -72,14 +107,15 @@ class ReviewRequest(BaseModel):
 async def startup_event():
     init_db()
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
-    cards = get_all_cards()
-    if not cards and STARTER_PACK_PATH.exists():
+    meta = get_cards_metadata()
+    if meta["total_cards"] == 0 and STARTER_PACK_PATH.exists():
         try:
             pack_data = parse_pack(STARTER_PACK_PATH.read_text(encoding="utf-8"))
             import_pack_data(pack_data)
             print("[Startup] Imported starter_pack.json into SQLite database.")
         except Exception as e:
             print(f"[Startup Warning] Could not import starter pack: {e}")
+    sync_master_vocabulary()
 
 
 @app.get("/api/cards")
@@ -89,13 +125,12 @@ def api_get_cards(
     search: Optional[str] = Query(None),
 ):
     cards = get_all_cards(pack_type=pack_type, category=category, search=search)
-    all_cards = get_all_cards()
-    categories = sorted(list({c["category"] for c in all_cards}))
+    meta = get_cards_metadata()
     return {
         "cards": cards,
-        "categories": categories,
-        "total_cards": len(all_cards),
-        "total_sentences": sum(len(c["sentences"]) for c in all_cards),
+        "categories": meta["categories"],
+        "total_cards": meta["total_cards"],
+        "total_sentences": meta["total_sentences"],
     }
 
 
@@ -103,6 +138,96 @@ def api_get_cards(
 def api_get_vocab():
     vocab = get_known_vocabulary()
     return {"vocab": vocab, "count": len(vocab)}
+
+
+@app.get("/api/words")
+def api_get_words(
+    pos: Optional[str] = Query(None),
+    status: Optional[str] = Query(None),
+    module_slug: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+):
+    return get_dictionary_words(pos=pos, status=status, module_slug=module_slug, search=search)
+
+
+@app.post("/api/words/sync")
+def api_sync_words():
+    return {"ok": True, "sync": sync_master_vocabulary()}
+
+
+@app.patch("/api/words/{word_id}")
+def api_update_word(word_id: int, payload: WordStatusUpdate):
+    update_word_record(word_id, status=payload.status, is_favorite=payload.is_favorite)
+    return {"ok": True}
+
+
+@app.post("/api/live-phrase")
+async def api_add_live_phrase(req: LivePhraseRequest):
+    if not req.de.strip() or not req.uk.strip():
+        raise HTTPException(status_code=400, detail="Введіть німецьке речення та переклад.")
+    res = add_live_phrase(req.de, req.uk, focus_word=req.focus_word, note=req.note)
+    tts_stats = {"generated": 0, "failed": 0}
+    if req.generate_tts:
+        tts_stats = await generate_missing_audio_all(sentence_ids=[res["sentence_id"]])
+    return {"ok": True, "result": res, "tts": tts_stats}
+
+
+@app.get("/api/exercises/context")
+def api_context_exercises(
+    category: Optional[str] = Query(None),
+    ladder: bool = Query(False),
+):
+    return build_context_exercises(category=category, ladder=ladder)
+
+
+@app.get("/api/grammar/modules")
+def api_grammar_modules():
+    return {"modules": get_grammar_labs_overview()}
+
+
+@app.get("/api/grammar/modules/{slug}")
+def api_grammar_module_detail(slug: str):
+    detail = get_grammar_lab_detail(slug)
+    if not detail:
+        raise HTTPException(status_code=404, detail="Граматичний розділ не знайдено.")
+    return detail
+
+
+@app.post("/api/exercises/attempt")
+def api_record_attempt(req: ExerciseAttemptRequest):
+    record_exercise_attempt(
+        exercise_type=req.exercise_type,
+        is_correct=req.is_correct,
+        module_slug=req.module_slug,
+        word_lemma=req.word_lemma,
+        grammar_tag=req.grammar_tag,
+    )
+    return {"ok": True}
+
+
+@app.get("/api/radar")
+def api_get_radar():
+    return get_mistake_radar()
+
+
+@app.get("/api/export-mp3")
+def api_export_mp3(
+    pattern: str = Query("random_word_3"),
+    category: Optional[str] = Query(None),
+    pause: float = Query(1.8),
+):
+    mp3_bytes = build_mp3_lesson(pattern=pattern, category=category, pause_sec=pause)
+    if not mp3_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="Немає закешованих MP3-файлів для обраного фільтра. Спочатку згенеруйте озвучку.",
+        )
+    filename = f"deutsch_lesson_{pattern}.mp3"
+    return Response(
+        content=mp3_bytes,
+        media_type="audio/mpeg",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/api/review/queue")
@@ -138,6 +263,17 @@ def api_build_prompt(req: PromptBuildRequest):
         if vocab
         else "Базова лексика A1–A2"
     )
+    sampled = sample_vocab_for_prompt(limit=24) if req.include_known_vocab else []
+    sampled_str = (
+        ", ".join(f"{w['lemma']} ({w['translation']})" for w in sampled)
+        if sampled
+        else ""
+    )
+    cross_block = (
+        f"\nПРІОРИТЕТНІ СЛОВА ЗІ СЛОВНИКА КОРИСТУВАЧА ДЛЯ ПЕРЕХРЕСНИХ РЕЧЕНЬ (Smart i+1 Pool — бажано вплітати 2–3 з них у речення):\n{sampled_str}\n"
+        if sampled_str
+        else ""
+    )
 
     mode_label = (
         "Список слів для вивчення у різних формах"
@@ -154,67 +290,21 @@ def api_build_prompt(req: PromptBuildRequest):
 
 АКТИВНИЙ СЛОВНИК КОРИСТУВАЧА (Метод i+1 — обов'язково вплітай ці вже знайомі слова в речення разом із новими словами!):
 {known_words_str}
-
+{cross_block}
 ПОКРОКОВИЙ ПЛАН ТА ВИМОГИ ДО ГЕНЕРАЦІЇ:
 1. Для кожного цільового слова створи окрему картку (`cards`) з 3 реченнями прогресивної складності:
    - `"просте"` (A1–A2): 4–7 слів, прямий або питальний порядок слів, базова форма (Nominativ або базовий Präsens).
    - `"середнє"` (A2–B1): зміна форми слова (Akkusativ / Dativ / множина) та обов'язкова рамкова конструкція речення (Satzklammer: Perfekt `haben/sein ... Partizip II`, Präteritum або модальне дієслово).
    - `"складніше"` (B1–B2): складнопідрядне речення зі сполучником (`damit`, `weil`, `obwohl`, `wenn`, `dass`) або інфінітивним зворотом (`um ... zu`), де дієслово стоїть у кінці, або подвійне керування (`Dativ + Akkusativ`).
-2. ЗОЛОТЕ ПРАВИЛО ПЕРЕХРЕСНИХ РЕЧЕНЬ (Cross-Pollination): обов'язково роби перехресні речення зі слів із словника користувача! Кожне згенероване речення для цільового слова має одночасно включати ще 2–4 слова з поточного списку або з активного словника користувача (щоб при прослуховуванні одного речення користувач повторював одразу кілька своїх слів у взаємодії). Усі ці супутні слова також додавай у масив `tokens`.
-3. У полі `complexity_notes` напиши 2–3 конкретні пункти розбору:
-   - Синтаксис і рамка речення (Satzklammer): що на 2-му місці, а що в кінці і чому.
-   - Відмінок і закінчення цільового слова саме в цьому реченні.
-   - Сталі вирази або керування дієслова (Rektion).
-4. У полі `tokens` розбери кожне важливе слово в реченні (іменники, дієслова, сполучники):
-   - `pos`: `"noun_m"` (der), `"noun_f"` (die), `"noun_n"` (das), `"noun_pl"` (множина), `"verb"` (дієслово), `"conj"` (сполучник/прийменник).
-   - `context_role`: коротка роль і відмінок у цьому реченні (напр. `"Akkusativ · Однина (meinen Schlüssel) — прямий додаток від vergessen"`).
-   - `frame_id`: якщо два слова утворюють рамку речення (напр. `habe` і `vergessen`, або `Kannst` і `geben`, або `damit` і `öffnen kann`), дай їм однаковий `frame_id` (`"frame_1"`, `"frame_2"`).
-   - `popup`:
-     * Для іменника (`"type": "noun"`): `singular_nom` ("der Schlüssel"), `plural_nom` ("die Schlüssel"), `context_case` ("Akkusativ · Однина").
-     * Для дієслова (`"type": "verb"`): `infinitive` ("geben"), `praesens` ("du g[i]bst" — якщо в 2 особі однини змінюється коренева голосна e→i/ie чи a→ä, візьми змінену букву в квадратні дужки `[...]`), `praeteritum` ("du gabst"), `perfekt` ("hat gegeben"), `note` (пояснення чергування або Perfekt), та масив `constructions` (`[{{"pattern": "jemandem etwas geben · Dativ + Akkusativ", "meaning": "дати комусь щось"}}]`).
+2. ЗОЛОТЕ ПРАВИЛО ПЕРЕХРЕСНИХ РЕЧЕНЬ (Cross-Pollination): обов'язково роби перехресні речення зі слів із словника користувача! Кожне згенероване речення для цільового слова має одночасно включати ще 2–4 слова з поточного списку або з активного словника користувача.
+3. У полі `complexity_notes` напиши 2–3 конкретні пункти розбору (Satzklammer, відмінок, керування).
+4. У полі `tokens` розбери важливі слова в реченні:
+   - `word`: точне слово в реченні; `lemma` (опціонально): словникова форма (якщо слово вже є в базі, `popup` можна не дублювати — база підтягне його автоматично!); `occurrence` (опціонально: 1, 2 — якщо слово повторюється двічі); `frame_id` / `phrase_id` для рамок і сталих виразів.
+   - `pos`: `"noun_m"`, `"noun_f"`, `"noun_n"`, `"noun_pl"`, `"verb"`, `"conj"`.
+   - `popup` (для нових слів): для іменника `"type": "noun"`, `singular_nom`, `plural_nom`, `context_case`; для дієслова `"type": "verb"`, `infinitive`, `praesens` (із `[...]` навколо зміненої голосної, напр. `"du g[i]bst"`), `praeteritum`, `perfekt`, `note`, `constructions`.
 
-Поверни ВИКЛЮЧНО валідний JSON за такою структурою:
-{{
-  "pack_title": "{req.category_name}",
-  "category": "{req.category_name}",
-  "pack_type": "{req.mode}",
-  "description": "Згенеровано за списком користувача",
-  "cards": [
-    {{
-      "headword": "der Schlüssel",
-      "translation": "ключ",
-      "category": "{req.category_name}",
-      "part_of_speech": "noun",
-      "gender": "m",
-      "plural": "die Schlüssel",
-      "forms_summary": "der Schlüssel (Nom) · den Schlüssel (Akk) · dem Schlüssel (Dat) · pl: die Schlüssel",
-      "sentences": [
-        {{
-          "level": "просте",
-          "de": "Wo ist mein Schlüssel?",
-          "uk": "Де мій ключ?",
-          "source": "Створено для навчання",
-          "grammar_tags": ["Nominativ", "W-Frage"],
-          "complexity_notes": ["Пояснення 1", "Пояснення 2"],
-          "tokens": [
-            {{
-              "word": "Schlüssel",
-              "pos": "noun_m",
-              "context_role": "Nominativ · Однина — підмет",
-              "popup": {{
-                "type": "noun",
-                "singular_nom": "der Schlüssel",
-                "plural_nom": "die Schlüssel",
-                "context_case": "Nominativ · Однина"
-              }}
-            }}
-          ]
-        }}
-      ]
-    }}
-  ]
-}}"""
-    return {"prompt": prompt, "known_words_count": len(vocab)}
+Поверни ВИКЛЮЧНО валідний JSON за структурою додатку (`pack_title`, `category`, `pack_type`, `description`, `cards`)."""
+    return {"prompt": prompt, "known_words_count": len(vocab), "sampled_pool_count": len(sampled)}
 
 
 @app.post("/api/import-pack")
@@ -243,7 +333,7 @@ async def api_tts_single(req: OnDemandTTSRequest):
     voice = VOICE_DE_MALE if req.lang == "de" else VOICE_UK
     rate = "-22%" if req.slow else "+0%"
     try:
-        url = await synthesize_text(req.text, voice=voice, rate=rate)
+        url = await synthesize_text(req.text, voice=voice, rate=rate, clean_lemma=req.clean_lemma)
         return {"ok": True, "url": url}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

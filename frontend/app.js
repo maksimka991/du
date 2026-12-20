@@ -70,9 +70,14 @@ const wordPopup = document.getElementById("word-popup");
 let popupHideTimeout = null;
 
 // Ініціалізація
+window.DuApp = window.DuApp || {};
+
 document.addEventListener("DOMContentLoaded", async () => {
   applyUITheme(state.uiTheme);
   bindUIEvents();
+  window.DuApp.workbench?.init();
+  window.DuApp.vocabRadar?.init();
+  window.DuApp.pipExport?.init();
   await loadCards();
 });
 
@@ -123,9 +128,12 @@ function bindUIEvents() {
       }
       state.activeTab = tab;
 
-      const studying = tab !== "builder" && tab !== "review";
+      const studying = tab === "all" || tab === "word_list" || tab === "grammar_topic";
       document.getElementById("study-view").classList.toggle("hidden", !studying);
       document.getElementById("study-controls").classList.toggle("hidden", !studying);
+      document.getElementById("workbench-view")?.classList.toggle("hidden", tab !== "workbench");
+      document.getElementById("grammar-labs-view")?.classList.toggle("hidden", tab !== "grammar_labs");
+      document.getElementById("vocab-db-view")?.classList.toggle("hidden", tab !== "vocab_db");
       document.getElementById("builder-view").classList.toggle("hidden", tab !== "builder");
       document.getElementById("review-view").classList.toggle("hidden", tab !== "review");
       document.getElementById("audio-dock").classList.toggle("hidden", tab === "review");
@@ -134,6 +142,12 @@ function bindUIEvents() {
         stopPodcastPlayback();
         document.getElementById("review-title").focus();
         loadReview();
+      } else if (tab === "workbench") {
+        window.DuApp.workbench?.load();
+      } else if (tab === "grammar_labs") {
+        window.DuApp.grammarLabs?.load();
+      } else if (tab === "vocab_db") {
+        window.DuApp.vocabRadar?.load();
       } else if (studying) {
         state.selectedCategory = "all";
         categorySelect.value = "all";
@@ -284,6 +298,7 @@ async function loadCards() {
   state.cards = data.cards || [];
   state.categories = data.categories || [];
   document.getElementById("count-all").textContent = data.total_cards || 0;
+  window.DuApp.workbench?.syncCategories(state.categories);
 
   if (state.focusedCardIndex >= state.cards.length) {
     state.focusedCardIndex = 0;
@@ -426,7 +441,7 @@ function renderCards() {
     cardEl.appendChild(sentencesContainer);
 
     cardEl.querySelector(".btn-speak-headword").addEventListener("click", () => {
-      playSingleTTS(card.headword, "de", false);
+      playSingleTTS(card.spoken_lemma || card.headword, "de", false, true);
     });
 
     cardEl.querySelector(".btn-play-card-loop").addEventListener("click", () => {
@@ -505,19 +520,26 @@ function createSentenceBlock(card, sent) {
  * рамкою речення (Satzklammer) та спливаючим попапом.
  */
 function renderInteractiveSentence(container, deText, tokens) {
-  const parts = deText.split(/([A-Za-zÄÖÜäöüß]+)/g);
+  const parts = deText.split(/([A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*)/g);
   const usedTokenIndices = new Set();
+  const occurrenceCounter = {};
 
   parts.forEach((part) => {
     if (!part) return;
-    const isWord = /^[A-Za-zÄÖÜäöüß]+$/.test(part);
+    const isWord = /^[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*$/.test(part);
     if (!isWord) {
       container.appendChild(document.createTextNode(part));
       return;
     }
 
+    occurrenceCounter[part] = (occurrenceCounter[part] || 0) + 1;
+    const currentOcc = occurrenceCounter[part];
+
     const tokenIdx = tokens.findIndex(
-      (t, idx) => !usedTokenIndices.has(idx) && t.word === part
+      (t, idx) =>
+        !usedTokenIndices.has(idx) &&
+        t.word === part &&
+        (!t.occurrence || t.occurrence === currentOcc)
     );
 
     if (tokenIdx === -1) {
@@ -527,24 +549,25 @@ function renderInteractiveSentence(container, deText, tokens) {
 
     usedTokenIndices.add(tokenIdx);
     const tokenData = tokens[tokenIdx];
+    const groupKey = tokenData.frame_id || tokenData.phrase_id || "";
 
     const span = document.createElement("span");
     span.className = `word-token pos-${tokenData.pos || "verb"}`;
     span.textContent = part;
     span.tabIndex = 0;
     span.setAttribute("role", "button");
-    if (tokenData.frame_id) {
-      span.dataset.frameId = tokenData.frame_id;
+    if (groupKey) {
+      span.dataset.frameId = groupKey;
     }
 
     span.addEventListener("mouseenter", () => {
       clearTimeout(popupHideTimeout);
-      highlightSatzklammer(container, tokenData.frame_id, span, true);
+      highlightSatzklammer(container, groupKey, span, true);
       showWordPopup(span, tokenData);
     });
 
     span.addEventListener("mouseleave", () => {
-      highlightSatzklammer(container, tokenData.frame_id, span, false);
+      highlightSatzklammer(container, groupKey, span, false);
       scheduleHidePopup();
     });
 
@@ -834,14 +857,14 @@ function fallbackBrowserTTS(text, lang = "de-DE", slow = false) {
   });
 }
 
-async function playSingleTTS(text, lang = "de", slow = false) {
+async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false) {
   stopCurrentAudio();
   const request = state.audioRequest;
   try {
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, lang, slow }),
+      body: JSON.stringify({ text, lang, slow, clean_lemma: cleanLemma }),
     });
     const data = await res.json();
     if (request !== state.audioRequest) return;
@@ -905,6 +928,7 @@ function rebuildPlaylist(forceShuffle = null) {
         sentInCardNumber: sIdx + 1,
         totalSentsInCard: sents.length,
         headword: card.headword,
+        spokenLemma: card.spoken_lemma || card.headword,
         translation: card.translation,
         category: card.category,
         sentence: sent,
@@ -1036,6 +1060,7 @@ function updateDockDisplay(trackItem, phaseText) {
       navigator.mediaSession.setActionHandler("nexttrack", () => skipPodcastTrack(1));
     }
   } catch (_) {}
+  window.DuApp.pipExport?.sync();
 }
 
 async function startPodcastPlayback() {
@@ -1076,6 +1101,27 @@ async function startPodcastPlayback() {
           updateDockDisplay(item, `🔀 Наступне випадкове слово через ${pauseSec} с...`);
           await waitAbortable(pauseMs + 600, signal);
         }
+      } else if (pattern === "micro_pimsleur") {
+        updateDockDisplay(item, "🇺🇦 1/4 · Слухаємо переклад");
+        await playSentenceAudio(item.sentence, "uk");
+        if (signal.aborted) break;
+
+        const recallSecs = Math.max(2, Math.round(pauseSec));
+        for (let s = recallSecs; s > 0; s--) {
+          updateDockDisplay(item, `⏳ 2/4 · Спробуй скласти німецькою (${s} с)...`);
+          await waitAbortable(1000, signal);
+        }
+
+        const cueWord = item.spokenLemma || item.headword;
+        updateDockDisplay(item, `🔑 3/4 · Підказка слова: ${cueWord}`);
+        await playSingleTTS(cueWord, "de", false, true);
+        if (signal.aborted) break;
+        await waitAbortable(Math.max(1500, pauseMs), signal);
+
+        updateDockDisplay(item, "🇩🇪 4/4 · Перевірка: повне речення (1.0x)");
+        await playSentenceAudio(item.sentence, "de_normal");
+        if (signal.aborted) break;
+        await waitAbortable(pauseMs, signal);
       } else if (pattern === "recall") {
         updateDockDisplay(item, "🇺🇦 1/4 · Слухаємо переклад");
         await playSentenceAudio(item.sentence, "uk");
@@ -1312,6 +1358,13 @@ function bindReviewEvents() {
 function showReviewPrompt(focus = false) {
   const audioMode = document.getElementById("review-mode").value === "audio";
   const prompt = document.getElementById("review-prompt");
+  const lvlBadge = document.getElementById("review-level-indicator");
+  if (lvlBadge) {
+    lvlBadge.textContent = review.current
+      ? `${review.current.headword || ""} · Рівень ${review.current.sentence_index || 1}/${review.current.sentence_total || 3} (${review.current.sentence.level})`
+      : "";
+    lvlBadge.classList.toggle("hidden", !review.current);
+  }
   prompt.textContent = audioMode ? "" : review.current?.sentence.de || "";
   prompt.classList.toggle("hidden", audioMode);
   document.getElementById("review-exercise").classList.toggle("hidden", !review.current);
@@ -1389,3 +1442,15 @@ async function submitReview(rating, button) {
 function escapeAttr(str) {
   return escapeHtml(str).replace(/'/g, "&#39;");
 }
+
+// Спільний інтерфейс для підмодулів Комбайна
+window.DuApp.playSingleTTS = playSingleTTS;
+window.DuApp.playUrlOrTts = async function (url, fallbackText, lang = "de", slow = false) {
+  if (url) {
+    await playAudioUrl(url, fallbackText, lang === "de" ? "de-DE" : "uk-UA", slow);
+  } else {
+    await playSingleTTS(fallbackText, lang, slow, false);
+  }
+};
+window.DuApp.renderInteractiveSentence = renderInteractiveSentence;
+window.DuApp.reloadCards = loadCards;

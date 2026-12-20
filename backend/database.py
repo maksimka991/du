@@ -1,13 +1,33 @@
 import json
+import re
 import sqlite3
 from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 from backend.pack import Pack
-from backend.storage import DATA_DIR, prepare_storage
+from backend.storage import BASE_DIR, DATA_DIR, DEMO_DIR, prepare_storage
+from backend.vocab_parser import (
+    clean_spoken_lemma,
+    load_default_vocab_file,
+    normalize_lemma,
+    classify_entry,
+)
 
 DB_PATH = DATA_DIR / "du_learning.db"
+
+GRAMMAR_MODULES_SEED = [
+    ("strong_verbs", "1. Сильні та неправильні дієслова", "4 форми (Infinitiv · du/er · Präteritum · Perfekt)", "🔥", 1),
+    ("modals", "2. Модальні дієслова", "Значення, рамка, Präteritum, nicht dürfen vs nicht müssen", "⚡", 2),
+    ("rektion", "3. Дієслова з прийменниками (Rektion)", "denken an + Akk, warten auf + Akk, + Dativ, Worauf/Auf wen", "🧲", 3),
+    ("questions", "4. Питальні слова та питання", "W-Fragen, Ja/Nein, Wo/Wohin/Woher, Wer/Wen/Wem, непрямі питання", "❓", 4),
+    ("connectors", "5. Слова-зв'язки (Konnektoren)", "da, weil, danach, obwohl, deshalb, trotzdem, denn — 3 порядки слів", "🔗", 5),
+    ("articles", "6. Артиклі, рід і відмінки", "der/die/das у Nom/Akk/Dat/Gen, пастка die→der у Dativ, прикметники", "🎯", 6),
+    ("wechsel", "7. Wechselpräpositionen (Wo? vs Wohin?)", "liegen/legen, stehen/stellen, in die vs in den, локації", "🧭", 7),
+    ("prefixes", "8. Префікси дієслів (Trennbar / Untrennbar)", "auf-/zu-/an-/ausmachen, де ge- у Perfekt, злипання у підрядному", "🧩", 8),
+    ("reflexive", "9. Зворотні дієслова (sich)", "mich/dich/sich/uns/euch, позиція sich, Akkusativ vs Dativ (mir)", "🪞", 9),
+]
 
 
 def get_connection() -> sqlite3.Connection:
@@ -90,9 +110,282 @@ def init_db() -> None:
                 reviewed_at TEXT NOT NULL,
                 due_at TEXT NOT NULL
             );
+
+            -- 4-шарова розширена архітектура (v0.3.0)
+            CREATE TABLE IF NOT EXISTS words (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                lemma TEXT NOT NULL UNIQUE,
+                display_headword TEXT NOT NULL,
+                spoken_lemma TEXT NOT NULL,
+                translation TEXT NOT NULL,
+                pos TEXT NOT NULL DEFAULT 'noun',
+                gender TEXT DEFAULT '',
+                plural TEXT DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'backlog',
+                lesson_date TEXT DEFAULT '',
+                source_list TEXT NOT NULL DEFAULT 'main_vocab',
+                morphology_json TEXT NOT NULL DEFAULT '{}',
+                popup_json TEXT NOT NULL DEFAULT '{}',
+                is_favorite INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS grammar_modules (
+                slug TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                subtitle TEXT DEFAULT '',
+                icon TEXT DEFAULT '📚',
+                sort_order INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS word_modules (
+                word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
+                module_slug TEXT NOT NULL REFERENCES grammar_modules(slug) ON DELETE CASCADE,
+                PRIMARY KEY (word_id, module_slug)
+            );
+
+            CREATE TABLE IF NOT EXISTS sentence_words (
+                sentence_id INTEGER NOT NULL REFERENCES sentences(id) ON DELETE CASCADE,
+                word_id INTEGER NOT NULL REFERENCES words(id) ON DELETE CASCADE,
+                role TEXT NOT NULL DEFAULT 'cross',
+                PRIMARY KEY (sentence_id, word_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS stories (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                story_key TEXT NOT NULL UNIQUE,
+                title TEXT NOT NULL,
+                level TEXT NOT NULL DEFAULT 'A2–B1',
+                de_text TEXT NOT NULL,
+                uk_text TEXT NOT NULL,
+                words_used_json TEXT NOT NULL DEFAULT '[]',
+                sentences_json TEXT NOT NULL DEFAULT '[]',
+                gaps_json TEXT NOT NULL DEFAULT '[]',
+                audio_de_normal TEXT DEFAULT '',
+                audio_de_slow TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS exercise_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_key TEXT NOT NULL UNIQUE,
+                module_slug TEXT DEFAULT '',
+                exercise_slug TEXT NOT NULL,
+                level TEXT DEFAULT 'середнє',
+                prompt_text TEXT NOT NULL,
+                uk_hint TEXT DEFAULT '',
+                target_de TEXT DEFAULT '',
+                payload_json TEXT NOT NULL DEFAULT '{}',
+                explanation TEXT DEFAULT '',
+                audio_prompt TEXT DEFAULT '',
+                audio_target TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS audio_cache (
+                cache_key TEXT PRIMARY KEY,
+                text TEXT NOT NULL,
+                lang TEXT NOT NULL DEFAULT 'de',
+                voice TEXT NOT NULL,
+                rate TEXT NOT NULL,
+                url TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS error_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                exercise_type TEXT NOT NULL,
+                module_slug TEXT DEFAULT '',
+                word_lemma TEXT DEFAULT '',
+                grammar_tag TEXT DEFAULT '',
+                is_correct INTEGER NOT NULL DEFAULT 1,
+                created_at TEXT NOT NULL
+            );
             """
         )
+        for slug, title, subtitle, icon, order in GRAMMAR_MODULES_SEED:
+            conn.execute(
+                """
+                INSERT INTO grammar_modules (slug, title, subtitle, icon, sort_order)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(slug) DO UPDATE SET
+                    title = excluded.title,
+                    subtitle = excluded.subtitle,
+                    icon = excluded.icon,
+                    sort_order = excluded.sort_order
+                """,
+                (slug, title, subtitle, icon, order),
+            )
     conn.close()
+
+
+def sync_master_vocabulary() -> dict[str, int]:
+    """
+    Синхронізує повний словник користувача (user_vocabulary_full.txt + додаткові списки),
+    наявні картки (cards), канонічні попапи та перехресні зв'язки sentence_words.
+    Не змінює рядки у packs / cards / sentences.
+    """
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    vocab_sources = [
+        (DEMO_DIR / "user_vocabulary_full.txt", "main_vocab"),
+        (DEMO_DIR / "vocab" / "strong_verbs.txt", "strong_verbs"),
+        (DEMO_DIR / "vocab" / "preposition_verbs.txt", "preposition_verbs"),
+    ]
+
+    added = 0
+    with closing(get_connection()) as conn, conn:
+        for path, source_name in vocab_sources:
+            for item in load_default_vocab_file(path):
+                cur = conn.execute(
+                    """
+                    INSERT INTO words (
+                        lemma, display_headword, spoken_lemma, translation,
+                        pos, gender, plural, status, lesson_date, source_list,
+                        morphology_json, created_at
+                    )
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?)
+                    ON CONFLICT(lemma) DO UPDATE SET
+                        lesson_date = CASE WHEN words.lesson_date = '' THEN excluded.lesson_date ELSE words.lesson_date END,
+                        plural = CASE WHEN words.plural = '' THEN excluded.plural ELSE words.plural END
+                    """,
+                    (
+                        item["lemma"],
+                        item["display_headword"],
+                        item["spoken_lemma"],
+                        item["translation"],
+                        item["pos"],
+                        item["gender"],
+                        item["plural"],
+                        item["lesson_date"],
+                        source_name,
+                        json.dumps(item["morphology"], ensure_ascii=False),
+                        now,
+                    ),
+                )
+                if cur.rowcount == 1:
+                    added += 1
+                w_row = conn.execute("SELECT id FROM words WHERE lemma = ?", (item["lemma"],)).fetchone()
+                if w_row:
+                    extra_mods = list(item["modules"])
+                    if source_name == "strong_verbs" and "strong_verbs" not in extra_mods:
+                        extra_mods.append("strong_verbs")
+                    if source_name == "preposition_verbs" and "rektion" not in extra_mods:
+                        extra_mods.append("rektion")
+                    for mod_slug in extra_mods:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO word_modules (word_id, module_slug) VALUES (?, ?)",
+                            (w_row["id"], mod_slug),
+                        )
+
+        # Синхронізуємо картки, які вже мають речення (переводимо їх у learning / mastered)
+        card_rows = conn.execute(
+            """
+            SELECT c.*, COALESCE(r.recall_streak, 0) AS streak
+            FROM cards AS c
+            LEFT JOIN review_state AS r ON r.card_id = c.id
+            """
+        ).fetchall()
+
+        for c in card_rows:
+            lemma = normalize_lemma(c["headword"])
+            spoken = clean_spoken_lemma(c["headword"])
+            pos, gender, plural, morph, modules = classify_entry(c["headword"], lemma)
+            pos = c["part_of_speech"] or pos
+            gender = c["gender"] or gender
+            plural = c["plural"] or plural
+            status = "mastered" if c["streak"] >= 2 else "learning"
+
+            conn.execute(
+                """
+                INSERT INTO words (
+                    lemma, display_headword, spoken_lemma, translation,
+                    pos, gender, plural, status, source_list, morphology_json, created_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active_cards', ?, ?)
+                ON CONFLICT(lemma) DO UPDATE SET
+                    status = CASE
+                        WHEN excluded.status = 'mastered' THEN 'mastered'
+                        WHEN words.status = 'backlog' THEN 'learning'
+                        ELSE words.status
+                    END,
+                    plural = CASE WHEN excluded.plural != '' THEN excluded.plural ELSE words.plural END,
+                    gender = CASE WHEN excluded.gender != '' THEN excluded.gender ELSE words.gender END
+                """,
+                (
+                    lemma,
+                    c["headword"],
+                    spoken,
+                    c["translation"],
+                    pos,
+                    gender,
+                    plural,
+                    status,
+                    json.dumps(morph, ensure_ascii=False),
+                    now,
+                ),
+            )
+            w_row = conn.execute("SELECT id FROM words WHERE lemma = ?", (lemma,)).fetchone()
+            if w_row:
+                for mod_slug in modules:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO word_modules (word_id, module_slug) VALUES (?, ?)",
+                        (w_row["id"], mod_slug),
+                    )
+
+        # Індексуємо канонічні попапи з токенів речень та будуємо перехресний індекс sentence_words
+        word_lookup: dict[str, int] = {}
+        for w in conn.execute("SELECT id, lemma, spoken_lemma FROM words").fetchall():
+            word_lookup[w["lemma"].lower()] = w["id"]
+            word_lookup[w["spoken_lemma"].lower()] = w["id"]
+            # Також ключ без артикля для іменників: "der Schlüssel" -> "schlüssel"
+            bare = re.sub(r"^(der|die|das)\s+", "", w["lemma"], flags=re.IGNORECASE).strip().lower()
+            if bare and bare not in word_lookup:
+                word_lookup[bare] = w["id"]
+
+        sent_rows = conn.execute(
+            "SELECT s.id, s.de, s.tokens_json, c.headword FROM sentences AS s JOIN cards AS c ON c.id = s.card_id"
+        ).fetchall()
+
+        for s in sent_rows:
+            primary_lemma = normalize_lemma(s["headword"]).lower()
+            primary_wid = word_lookup.get(primary_lemma)
+            if primary_wid:
+                conn.execute(
+                    "INSERT OR REPLACE INTO sentence_words (sentence_id, word_id, role) VALUES (?, ?, 'primary')",
+                    (s["id"], primary_wid),
+                )
+
+            tokens = json.loads(s["tokens_json"] or "[]")
+            for tok in tokens:
+                popup = tok.get("popup") or {}
+                candidates = [
+                    (tok.get("lemma") or "").lower(),
+                    (popup.get("singular_nom") or "").lower(),
+                    (popup.get("infinitive") or "").lower(),
+                    (tok.get("word") or "").lower(),
+                ]
+                matched_wid = next((word_lookup[k] for k in candidates if k and k in word_lookup), None)
+                if matched_wid:
+                    if matched_wid != primary_wid:
+                        conn.execute(
+                            "INSERT OR IGNORE INTO sentence_words (sentence_id, word_id, role) VALUES (?, ?, 'cross')",
+                            (s["id"], matched_wid),
+                        )
+                    if popup:
+                        conn.execute(
+                            """
+                            UPDATE words
+                            SET popup_json = CASE WHEN popup_json = '{}' THEN ? ELSE popup_json END
+                            WHERE id = ?
+                            """,
+                            (json.dumps(popup, ensure_ascii=False), matched_wid),
+                        )
+
+        total_words = conn.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+        total_links = conn.execute("SELECT COUNT(*) FROM sentence_words").fetchone()[0]
+
+    return {"added": added, "total_words": total_words, "sentence_word_links": total_links}
 
 
 CARD_FIELDS = ("translation", "pack_type", "part_of_speech", "gender", "plural", "forms_summary")
@@ -116,7 +409,6 @@ def sentence_values(sentence, index):
 def sentence_plan(old, new):
     remaining = list(old)
     matches = [None] * len(new)
-    # Reserve exact text matches before considering edited sentences.
     for same in (
         lambda row, values: row["de"] == values[1] and row["uk"] == values[2],
         lambda row, values: row["de"] == values[1] or row["uk"] == values[2],
@@ -226,7 +518,40 @@ def import_pack_data(pack: Pack, *, preview: bool = False) -> Dict[str, Any]:
             result["imported_cards"] += 1
             result["imported_sentences"] += len(changes)
             result["audio_sentence_ids"].extend(apply_sentences(conn, card_id, changes, removed))
+
+    if not preview and result["imported_cards"] > 0:
+        sync_master_vocabulary()
     return result
+
+
+def get_cards_metadata() -> Dict[str, Any]:
+    """Швидкий SQL-запит категорій і лічильників без повторного парсингу JSON усіх речень."""
+    init_db()
+    with closing(get_connection()) as conn:
+        categories = [
+            r[0]
+            for r in conn.execute("SELECT DISTINCT category FROM cards ORDER BY category ASC").fetchall()
+        ]
+        total_cards = conn.execute("SELECT COUNT(*) FROM cards").fetchone()[0]
+        total_sentences = conn.execute("SELECT COUNT(*) FROM sentences").fetchone()[0]
+    return {
+        "categories": categories,
+        "total_cards": total_cards,
+        "total_sentences": total_sentences,
+    }
+
+
+def _build_popup_index(conn: sqlite3.Connection) -> dict[str, dict]:
+    index: dict[str, dict] = {}
+    rows = conn.execute("SELECT lemma, spoken_lemma, popup_json FROM words WHERE popup_json != '{}'").fetchall()
+    for r in rows:
+        popup = json.loads(r["popup_json"])
+        index[r["lemma"].lower()] = popup
+        index[r["spoken_lemma"].lower()] = popup
+        bare = re.sub(r"^(der|die|das)\s+", "", r["lemma"], flags=re.IGNORECASE).strip().lower()
+        if bare and bare not in index:
+            index[bare] = popup
+    return index
 
 
 def get_all_cards(
@@ -255,10 +580,12 @@ def get_all_cards(
 
     query += " ORDER BY id ASC"
     card_rows = conn.execute(query, params).fetchall()
+    popup_index = _build_popup_index(conn)
 
     result = []
     for row in card_rows:
         card_dict = dict(row)
+        card_dict["spoken_lemma"] = clean_spoken_lemma(card_dict["headword"])
         sent_rows = conn.execute(
             "SELECT * FROM sentences WHERE card_id = ? ORDER BY sort_order ASC, id ASC",
             (row["id"],),
@@ -271,7 +598,14 @@ def get_all_cards(
             s_dict["complexity_notes"] = json.loads(
                 s_dict.pop("complexity_notes_json", "[]")
             )
-            s_dict["tokens"] = json.loads(s_dict.pop("tokens_json", "[]"))
+            tokens = json.loads(s_dict.pop("tokens_json", "[]"))
+            # Автоматичне підтягування нормалізованого попапу зі словника words, якщо токен компактний
+            for tok in tokens:
+                if not tok.get("popup"):
+                    key = (tok.get("lemma") or tok.get("word") or "").lower()
+                    if key in popup_index:
+                        tok["popup"] = popup_index[key]
+            s_dict["tokens"] = tokens
             sentences.append(s_dict)
 
         card_dict["sentences"] = sentences
@@ -290,6 +624,275 @@ def get_known_vocabulary(*, reviewed_only: bool = False) -> List[Dict[str, Any]]
     ).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+
+
+def sample_vocab_for_prompt(limit: int = 24) -> List[Dict[str, Any]]:
+    """
+    Розумний семплер слів (Smart i+1 Sampler) для перехресних речень:
+    пріоритезує слова у статусі learning з найменшим покриттям у перехресних реченнях
+    та нещодавні слова з backlog.
+    """
+    init_db()
+    with closing(get_connection()) as conn:
+        count = conn.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+    if count == 0:
+        sync_master_vocabulary()
+
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """
+            SELECT w.lemma, w.display_headword, w.translation, w.pos, w.status,
+                   COUNT(sw.sentence_id) AS coverage_count
+            FROM words AS w
+            LEFT JOIN sentence_words AS sw ON sw.word_id = w.id
+            GROUP BY w.id
+            ORDER BY
+                CASE w.status WHEN 'learning' THEN 0 WHEN 'mastered' THEN 1 ELSE 2 END ASC,
+                coverage_count ASC,
+                w.lesson_date DESC,
+                w.id DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_dictionary_words(
+    pos: Optional[str] = None,
+    status: Optional[str] = None,
+    module_slug: Optional[str] = None,
+    search: Optional[str] = None,
+    limit: int = 500,
+) -> Dict[str, Any]:
+    init_db()
+    with closing(get_connection()) as conn:
+        if conn.execute("SELECT COUNT(*) FROM words").fetchone()[0] == 0:
+            conn.close()
+            sync_master_vocabulary()
+
+    with closing(get_connection()) as conn:
+        query = """
+            SELECT w.*,
+                   COUNT(DISTINCT sw.sentence_id) AS sentence_count,
+                   GROUP_CONCAT(DISTINCT wm.module_slug) AS modules_csv
+            FROM words AS w
+            LEFT JOIN sentence_words AS sw ON sw.word_id = w.id
+            LEFT JOIN word_modules AS wm ON wm.word_id = w.id
+            WHERE 1=1
+        """
+        params: list[Any] = []
+        if pos and pos != "all":
+            query += " AND w.pos = ?"
+            params.append(pos)
+        if status and status != "all":
+            query += " AND w.status = ?"
+            params.append(status)
+        if module_slug and module_slug != "all":
+            query += " AND EXISTS (SELECT 1 FROM word_modules AS wm2 WHERE wm2.word_id = w.id AND wm2.module_slug = ?)"
+            params.append(module_slug)
+        if search:
+            query += " AND (w.display_headword LIKE ? OR w.lemma LIKE ? OR w.translation LIKE ?)"
+            like = f"%{search}%"
+            params.extend([like, like, like])
+
+        query += " GROUP BY w.id ORDER BY CASE w.status WHEN 'learning' THEN 0 WHEN 'mastered' THEN 1 ELSE 2 END, w.lesson_date DESC, w.id ASC LIMIT ?"
+        params.append(limit)
+        rows = conn.execute(query, params).fetchall()
+
+        pos_counts = {
+            r["pos"]: r["cnt"]
+            for r in conn.execute("SELECT pos, COUNT(*) AS cnt FROM words GROUP BY pos").fetchall()
+        }
+        status_counts = {
+            r["status"]: r["cnt"]
+            for r in conn.execute("SELECT status, COUNT(*) AS cnt FROM words GROUP BY status").fetchall()
+        }
+        total = conn.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+
+    words_list = []
+    for r in rows:
+        d = dict(r)
+        d["morphology"] = json.loads(d.pop("morphology_json", "{}"))
+        d["modules"] = d.pop("modules_csv").split(",") if d.get("modules_csv") else []
+        d.pop("modules_csv", None)
+        d.pop("popup_json", None)
+        words_list.append(d)
+
+    return {
+        "words": words_list,
+        "total": total,
+        "pos_counts": pos_counts,
+        "status_counts": status_counts,
+    }
+
+
+def update_word_record(word_id: int, status: Optional[str] = None, is_favorite: Optional[int] = None) -> bool:
+    with closing(get_connection()) as conn, conn:
+        if status in {"backlog", "learning", "mastered"}:
+            conn.execute("UPDATE words SET status = ? WHERE id = ?", (status, word_id))
+        if is_favorite is not None:
+            conn.execute("UPDATE words SET is_favorite = ? WHERE id = ?", (int(bool(is_favorite)), word_id))
+    return True
+
+
+def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str = "") -> Dict[str, Any]:
+    """Додає «Фразу з життя» як живу картку/речення і автоматично індексує перехресні слова зі словника."""
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    category = "⚡ Фрази з життя"
+    headword = focus_word.strip() or (de_text.strip()[:38] + ("…" if len(de_text.strip()) > 38 else ""))
+
+    with closing(get_connection()) as conn, conn:
+        pack_row = conn.execute(
+            "SELECT id FROM packs WHERE pack_title = ? AND category = ?",
+            (category, category),
+        ).fetchone()
+        if pack_row:
+            pack_id = pack_row["id"]
+        else:
+            pack_id = conn.execute(
+                "INSERT INTO packs (pack_title, category, pack_type, description, created_at) VALUES (?, ?, 'word_list', 'Власні живі фрази з уроків і життя', ?)",
+                (category, category, now),
+            ).lastrowid
+
+        card_row = conn.execute(
+            "SELECT id FROM cards WHERE headword = ? AND category = ?",
+            (headword, category),
+        ).fetchone()
+        if card_row:
+            card_id = card_row["id"]
+        else:
+            card_id = conn.execute(
+                """
+                INSERT INTO cards (pack_id, headword, translation, category, pack_type, part_of_speech, created_at)
+                VALUES (?, ?, ?, ?, 'word_list', 'phrase', ?)
+                """,
+                (pack_id, headword, uk_text.strip(), category, now),
+            ).lastrowid
+
+        notes = [note.strip()] if note.strip() else ["Додано власноруч із живого контексту."]
+        # Автоматично знаходимо знайомі слова зі словника всередині речення для підкреслення
+        word_rows = conn.execute("SELECT id, lemma, spoken_lemma, pos, gender, translation, popup_json FROM words").fetchall()
+        by_bare: dict[str, sqlite3.Row] = {}
+        for wr in word_rows:
+            bare = re.sub(r"^(der|die|das)\s+", "", wr["spoken_lemma"], flags=re.IGNORECASE).strip()
+            if len(bare) >= 3:
+                by_bare[bare.lower()] = wr
+
+        tokens = []
+        for token_str in re.findall(r"[A-Za-zÄÖÜäöüß\-]+", de_text):
+            low = token_str.lower()
+            match = by_bare.get(low)
+            if match:
+                pos_tag = "verb"
+                if match["pos"] == "noun":
+                    pos_tag = f"noun_{match['gender'] or 'm'}"
+                elif match["pos"] == "connector":
+                    pos_tag = "conj"
+                popup = json.loads(match["popup_json"]) if match["popup_json"] != "{}" else {
+                    "type": "noun" if match["pos"] == "noun" else "conj",
+                    "singular_nom": match["spoken_lemma"],
+                    "plural_nom": "—",
+                    "title": f"{match['spoken_lemma']} — {match['translation']}",
+                    "explanation": match["translation"],
+                }
+                tokens.append({
+                    "word": token_str,
+                    "lemma": match["lemma"],
+                    "pos": pos_tag,
+                    "context_role": f"Слово з твого словника: {match['translation']}",
+                    "popup": popup,
+                })
+
+        sent_id = conn.execute(
+            """
+            INSERT INTO sentences (card_id, level, de, uk, source, grammar_tags_json, complexity_notes_json, tokens_json, sort_order)
+            VALUES (?, 'жива фраза', ?, ?, '⚡ Фраза з життя', ?, ?, ?, 1)
+            """,
+            (
+                card_id,
+                de_text.strip(),
+                uk_text.strip(),
+                json.dumps(["Фраза з життя"], ensure_ascii=False),
+                json.dumps(notes, ensure_ascii=False),
+                json.dumps(tokens, ensure_ascii=False),
+            ),
+        ).lastrowid
+
+    sync_master_vocabulary()
+    return {"card_id": card_id, "sentence_id": sent_id, "matched_tokens": len(tokens)}
+
+
+def record_exercise_attempt(
+    exercise_type: str,
+    is_correct: bool,
+    module_slug: str = "",
+    word_lemma: str = "",
+    grammar_tag: str = "",
+) -> None:
+    init_db()
+    now = datetime.now().isoformat(timespec="seconds")
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            """
+            INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (exercise_type, module_slug, word_lemma, grammar_tag, 1 if is_correct else 0, now),
+        )
+
+
+def get_mistake_radar() -> Dict[str, Any]:
+    init_db()
+    with closing(get_connection()) as conn:
+        totals = conn.execute(
+            "SELECT COUNT(*) AS total, SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors FROM error_log"
+        ).fetchone()
+        weak_tags = conn.execute(
+            """
+            SELECT grammar_tag,
+                   COUNT(*) AS attempts,
+                   SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors
+            FROM error_log
+            WHERE grammar_tag != ''
+            GROUP BY grammar_tag
+            HAVING errors > 0
+            ORDER BY errors DESC, attempts DESC
+            LIMIT 8
+            """
+        ).fetchall()
+        weak_words = conn.execute(
+            """
+            SELECT word_lemma,
+                   COUNT(*) AS attempts,
+                   SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors
+            FROM error_log
+            WHERE word_lemma != ''
+            GROUP BY word_lemma
+            HAVING errors > 0
+            ORDER BY errors DESC, attempts DESC
+            LIMIT 8
+            """
+        ).fetchall()
+        by_exercise = conn.execute(
+            """
+            SELECT exercise_type,
+                   COUNT(*) AS attempts,
+                   SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct
+            FROM error_log
+            GROUP BY exercise_type
+            ORDER BY attempts DESC
+            """
+        ).fetchall()
+
+    return {
+        "total_attempts": totals["total"] or 0,
+        "total_errors": totals["errors"] or 0,
+        "weak_tags": [dict(r) for r in weak_tags],
+        "weak_words": [dict(r) for r in weak_words],
+        "by_exercise": [dict(r) for r in by_exercise],
+    }
 
 
 def update_sentence_audio(

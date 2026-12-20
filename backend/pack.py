@@ -25,6 +25,9 @@ class Popup(BaseModel):
 
 class Token(BaseModel):
     word: Text
+    lemma: str = ""
+    occurrence: int | None = None
+    phrase_id: str | None = None
     pos: str = ""
     context_role: str = ""
     frame_id: str | None = None

@@ -1403,6 +1403,447 @@ details[open] .complexity-arrow {
   outline-offset: 3px;
 }
 
+/* ==========================================================================
+   КОМБАЙН ВПРАВ, ГРАМАТИЧНІ РОЗДІЛИ ТА ГОЛОВНИЙ СЛОВНИК (v0.3.0)
+   ========================================================================== */
+.tab-btn-highlight {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.workbench-section {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.wb-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.wb-global-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.subtabs-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  background: var(--bg-card-header);
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-card);
+}
+
+.subtabs-strip.compact {
+  padding: 6px;
+  background: var(--bg-page);
+}
+
+.subtab-pill {
+  border: 1px solid var(--border-card);
+  background: #ffffff;
+  color: var(--text-secondary);
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12.8px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.subtab-pill:hover {
+  border-color: var(--accent);
+  color: var(--text-main);
+}
+
+.subtab-pill.active {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.pill-count {
+  background: rgba(0, 0, 0, 0.1);
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+.subtab-pill.active .pill-count {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.wb-stage-card {
+  min-height: 290px;
+}
+
+.wb-ex-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-divider);
+  flex-wrap: wrap;
+}
+
+.wb-ex-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-counter-pill {
+  font-size: 12.5px;
+  font-weight: 800;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-page);
+  border: 1px solid var(--border-card);
+}
+
+.wb-ex-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.wb-prompt-sentence {
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--text-main);
+  line-height: 1.6;
+  background: var(--bg-page);
+  padding: 16px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--border-card);
+}
+
+.wb-inline-input {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--accent);
+  border: 2px solid var(--accent);
+  border-radius: 8px;
+  padding: 3px 10px;
+  margin: 0 4px;
+  min-width: 120px;
+  max-width: 240px;
+  background: #ffffff;
+  outline: none;
+}
+
+.umlaut-bar {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.umlaut-btn {
+  border: 1px solid var(--border-card);
+  background: #ffffff;
+  color: var(--text-main);
+  font-weight: 700;
+  font-size: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.umlaut-btn:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.wb-choices-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+
+.wb-choice-chip {
+  border: 1.5px solid var(--border-card);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 15px;
+  font-weight: 700;
+  padding: 8px 16px;
+  border-radius: 11px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.wb-choice-chip:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.wb-audio-bar,
+.wb-step-pills,
+.wb-input-inline-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-input-inline-row .control-input {
+  flex: 1;
+  min-width: 240px;
+}
+
+.wb-uk-lead {
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.wb-dropzone {
+  min-height: 62px;
+  padding: 12px 16px;
+  border: 2px dashed var(--accent);
+  background: var(--bg-page);
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wb-fixed-prefix {
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-main);
+  margin-right: 4px;
+}
+
+.wb-chunk-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wb-chunk-chip {
+  border: 1.5px solid var(--border-card);
+  background: #ffffff;
+  color: var(--text-main);
+  font-size: 16px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.wb-chunk-chip.picked {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.wb-chunk-chip:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.wb-triple-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wb-triple-item {
+  background: var(--bg-page);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.wb-skeleton-box,
+.wb-dialogue-bubble,
+.wb-pair-card {
+  background: var(--bg-page);
+  border: 1px solid var(--border-card);
+  border-radius: 14px;
+  padding: 14px 18px;
+}
+
+.wb-skeleton-words {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  margin-top: 6px;
+  color: var(--accent);
+}
+
+.wb-remix-task {
+  font-size: 16px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+
+.wb-story-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.wb-story-line {
+  background: var(--bg-page);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.wb-story-de {
+  font-size: 18px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+
+/* Граматичні розділи (9 тем) */
+.gl-layout {
+  display: grid;
+  grid-template-columns: 310px 1fr;
+  gap: 22px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .gl-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.gl-modules-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: #ffffff;
+  border: 1px solid var(--border-card);
+  border-radius: 16px;
+  padding: 12px;
+}
+
+.gl-mod-btn {
+  text-align: left;
+  border: 1.5px solid transparent;
+  background: var(--bg-page);
+  border-radius: 12px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.gl-mod-btn:hover {
+  border-color: var(--border-card);
+}
+
+.gl-mod-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.gl-mod-title {
+  font-size: 13.8px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.gl-mod-meta {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.gl-main-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gl-rule-banner {
+  margin-bottom: 0;
+}
+
+.gl-words-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 12px;
+}
+
+/* Таблиця Головного словника (368+ слів) */
+.vdb-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.vdb-filters-right,
+.radar-summary-row,
+.mp3-export-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.mp3-export-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.vdb-table-wrap {
+  max-height: 560px;
+  overflow-y: auto;
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+}
+
+.vdb-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.8px;
+}
+
+.vdb-table th,
+.vdb-table td {
+  padding: 9px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.vdb-table th {
+  position: sticky;
+  top: 0;
+  background: var(--bg-card-header);
+  font-weight: 800;
+  z-index: 2;
+}
+
 .hidden {
   display: none !important;
 }

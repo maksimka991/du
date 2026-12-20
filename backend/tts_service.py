@@ -1,10 +1,13 @@
+import asyncio
 import hashlib
 from contextlib import closing
+from datetime import datetime
 from uuid import uuid4
 import edge_tts
 
 from backend.database import get_connection
 from backend.storage import DATA_DIR, prepare_storage
+from backend.vocab_parser import clean_spoken_lemma
 
 AUDIO_DIR = DATA_DIR / "audio"
 
@@ -20,25 +23,48 @@ def get_audio_filename(text: str, voice: str, rate: str) -> str:
 
 
 async def synthesize_text(
-    text: str, voice: str = VOICE_DE_MALE, rate: str = "+0%", *, force: bool = False
+    text: str,
+    voice: str = VOICE_DE_MALE,
+    rate: str = "+0%",
+    *,
+    force: bool = False,
+    clean_lemma: bool = False,
 ) -> str:
     prepare_storage()
-    filename = get_audio_filename(text, voice, rate)
+    clean_text = clean_spoken_lemma(text) if clean_lemma else text.strip()
+    if not clean_text:
+        clean_text = text.strip()
+    filename = get_audio_filename(clean_text, voice, rate)
     filepath = AUDIO_DIR / filename
+    url = f"/audio/{filename}"
 
     if not force and filepath.exists() and filepath.stat().st_size > 200:
-        return f"/audio/{filename}"
+        return url
 
     temporary = AUDIO_DIR / f".{uuid4().hex}.part"
     try:
-        communicate = edge_tts.Communicate(text=text.strip(), voice=voice, rate=rate)
+        communicate = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate)
         await communicate.save(str(temporary))
         if temporary.stat().st_size <= 200:
             raise ValueError("Отримано неповний MP3")
         temporary.replace(filepath)
     finally:
         temporary.unlink(missing_ok=True)
-    return f"/audio/{filename}"
+
+    try:
+        now = datetime.now().isoformat(timespec="seconds")
+        lang = "uk" if voice.startswith("uk-") else "de"
+        with closing(get_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO audio_cache (cache_key, text, lang, voice, rate, url, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (filename[:-4], clean_text, lang, voice, rate, url, now),
+            )
+    except Exception:
+        pass
+    return url
 
 
 async def generate_missing_audio_all(force: bool = False, *, sentence_ids: list[int] | None = None) -> dict:
@@ -49,10 +75,10 @@ async def generate_missing_audio_all(force: bool = False, *, sentence_ids: list[
     with closing(get_connection()) as conn:
         rows = conn.execute("SELECT * FROM sentences ORDER BY id").fetchall()
 
-    for row in rows:
+    semaphore = asyncio.Semaphore(4)
+
+    async def process_sentence(row) -> tuple[int, bool, list[tuple[str, str, str]]]:
         sentence_id = row["id"]
-        if targets is not None and sentence_id not in targets:
-            continue
         voice = VOICE_DE_MALE if sentence_id % 2 else VOICE_DE_FEMALE
         tracks = [
             ("audio_de_normal", "de", voice, "+0%"),
@@ -64,21 +90,39 @@ async def generate_missing_audio_all(force: bool = False, *, sentence_ids: list[
             or not (AUDIO_DIR / row[track[0]].rsplit("/", 1)[-1]).is_file()
         ]
         if not pending:
-            continue
-        stats["total_checked"] += 1
+            return sentence_id, None, []
+
+        updates: list[tuple[str, str, str]] = []
         failed = False
-        for field, language, voice, rate in pending:
-            try:
-                url = await synthesize_text(row[language], voice, rate, force=force)
-                with closing(get_connection()) as conn, conn:
-                    conn.execute(
-                        f"UPDATE sentences SET {field} = ? WHERE id = ? AND {language} = ?",
-                        (url, sentence_id, row[language]),
-                    )
-            except Exception as error:
-                print(f"[TTS Warning] Failed for sentence {sentence_id}: {error}")
-                failed = True
-        if failed:
-            stats["failed_sentence_ids"].append(sentence_id)
-        stats["failed" if failed else "generated"] += 1
+        async with semaphore:
+            for field, language, v_name, rate in pending:
+                try:
+                    url = await synthesize_text(row[language], v_name, rate, force=force)
+                    updates.append((field, language, url))
+                except Exception as error:
+                    print(f"[TTS Warning] Failed for sentence {sentence_id}: {error}")
+                    failed = True
+        return sentence_id, failed, updates
+
+    candidates = [r for r in rows if targets is None or r["id"] in targets]
+    results = await asyncio.gather(*(process_sentence(r) for r in candidates))
+
+    row_by_id = {r["id"]: r for r in candidates}
+    with closing(get_connection()) as conn, conn:
+        for sentence_id, failed, updates in results:
+            if failed is None:
+                continue
+            stats["total_checked"] += 1
+            orig = row_by_id[sentence_id]
+            for field, language, url in updates:
+                conn.execute(
+                    f"UPDATE sentences SET {field} = ? WHERE id = ? AND {language} = ?",
+                    (url, sentence_id, orig[language]),
+                )
+            if failed:
+                stats["failed_sentence_ids"].append(sentence_id)
+                stats["failed"] += 1
+            else:
+                stats["generated"] += 1
+
     return stats
