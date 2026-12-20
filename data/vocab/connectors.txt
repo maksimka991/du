@@ -1,0 +1,36 @@
+# Сполучники та слова-зв'язки (Konnektoren A1–B1 — 33 слова)
+# Формат: Слово | Порядок слів | Група значення | Переклад (укр.)
+und	pos_0	додавання	і, та
+oder	pos_0	альтернатива	або, чи
+aber	pos_0	протиставлення	але, проте
+denn	pos_0	причина	бо, тому що, адже
+sondern	pos_0	заперечення-протиставлення	а (після заперечення nicht/kein)
+dann	pos_1_inversion	час	потім, тоді
+danach	pos_1_inversion	час	після цього, потім
+deshalb	pos_1_inversion	наслідок	тому, через це
+deswegen	pos_1_inversion	наслідок	через це, тому
+darum	pos_1_inversion	наслідок	тому, ось чому
+trotzdem	pos_1_inversion	допуст	попри це, все одно
+sonst	pos_1_inversion	умова-альтернатива	інакше, в іншому разі
+außerdem	pos_1_inversion	додавання	крім того, до того ж
+zuerst	pos_1_inversion	час	спочатку, спершу
+schließlich	pos_1_inversion	підсумок	зрештою, насамкінець
+allerdings	pos_1_inversion	обмеження	щоправда, однак
+dafür	pos_1_inversion	компенсація	зате, натомість
+nämlich	mittelfeld	пояснення	а саме; адже, бо (у середині речення)
+weil	subordinate_end	причина	тому що, бо
+da	subordinate_end	причина	оскільки, позаяк (часто на початку речення)
+dass	subordinate_end	з'ясувальний	що, щоб
+wenn	subordinate_end	умова / час	якщо; коли (теперішній/майбутній/повтор)
+als	subordinate_end	час (минулий)	коли (одноразова подія в минулому)
+ob	subordinate_end	непряме питання	чи (у непрямому питанні)
+obwohl	subordinate_end	допуст	хоча, незважаючи на те що
+damit	subordinate_end	мета	щоб, для того щоб (різні підмети)
+bevor	subordinate_end	час	перш ніж, до того як
+nachdem	subordinate_end	час	після того як
+während	subordinate_end	час / контраст	поки, під час того як; тоді як
+seitdem	subordinate_end	час	відтоді як, з того часу як
+bis	subordinate_end	час	поки не, доки
+sobald	subordinate_end	час	щойно, як тільки
+falls	subordinate_end	умова	у разі якщо, якщо раптом
+sodass	subordinate_end	наслідок	так що, внаслідок чого

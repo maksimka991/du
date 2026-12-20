@@ -28,8 +28,46 @@ ADVERBS = {
     "sofort", "gemeinsam", "sicher nicht", "bald", "circa (ca.)", "circa",
     "los", "leider", "oben", "unten", "heimlich", "links", "rechts", "wie",
     "offenbar", "echt", "meistens", "normalerweise", "übermorgen", "weit",
-    "draußen", "letztes Jahr",
+    "draußen", "letztes Jahr", "genug",
 }
+
+# Сирі речення, вигуки, помилковий питальник та очевидні прозорі словосполучення з конспекту,
+# які не повинні засмічувати чисту базу слів.
+SKIP_MAIN_VOCAB_RAW = {
+    "Vorsicht!",
+    "Bitte Vorsicht!",
+    "Sei vorsichtig!",
+    "Seien Sie vorsichtig!",
+    "Es ist wolkig.",
+    "Der Himmel ist bewölkt.",
+    "Es regnet.",
+    "Es schneit.",
+    "weitere Informationen folgen",
+    "Wenn?",
+    "welche",
+    "die Wohnung aufräumen",
+    "Probleme lösen",
+    "eine Einladung bekommen",
+    "das Haus verlassen",
+    "viele Sachen",
+    "genug Zeit",
+    "der niedrige Preis",
+    "der hohe Preis",
+}
+
+# Чисті окремі слова, витягнуті з відфільтрованих вище речень і комбінацій конспекту
+EXTRACTED_CLEAN_WORDS: list[tuple[str, str, str]] = [
+    ("regnen", "іти (про дощ), дощити", "2026-08-24"),
+    ("schneien", "іти (про сніг), сніжити", "2026-08-24"),
+    ("wolkig", "хмарний, хмарно", "2026-08-24"),
+    ("bewölkt", "вкритий хмарами, похмурий", "2026-08-24"),
+    ("folgen + Dat.", "слідувати, йти слідом; надходити далі", "2026-09-11"),
+    ("verlassen", "покидати, залишати", "2026-09-18"),
+    ("niedrig", "низький", "2026-09-30"),
+    ("hoch", "високий", "2026-09-30"),
+    ("genug", "достатньо, досить", "2026-08-07"),
+    ("die Einladung, -en", "запрошення", "2026-07-20"),
+]
 
 SEPARABLE_PREFIXES = (
     "auf", "zu", "an", "aus", "ab", "ein", "mit", "vor", "weg", "los", "weiter", "zurück",
@@ -130,12 +168,30 @@ def classify_entry(display_de: str, lemma: str) -> tuple[str, str, str, dict[str
 
     # 5. Дієслова (включно зі зворотними sich ... та з керуванням + Dat / auf + Akk)
     is_reflexive = low.startswith("sich ")
-    has_rektion = bool(re.search(r"\+\s*(Dat|Akk)|auf\s*\+|an\s*\+|von\s*\+|um\s*\+", raw, re.IGNORECASE))
+    has_rektion = bool(re.search(r"\+\s*(Dat|Akk|Nom)|auf\s*\+|an\s*\+|von\s*\+|um\s*\+", raw, re.IGNORECASE))
     words_in_lemma = lemma.split()
+
+    # Перевірка формату "verb (prep + Kasus)" або "sich verb (prep + Kasus)"
+    prep_verb_m = re.match(r"^((?:sich\s+)?[a-zäöüß]+)\s*\(([a-zäöüß]+)\s*\+\s*(Nom|Akk|Dat)\)$", lemma, re.IGNORECASE)
+    if prep_verb_m:
+        base_v, prep_p, kasus_p = prep_verb_m.groups()
+        verb_core = base_v.split()[-1]
+        if is_reflexive:
+            modules.append("reflexive")
+            modules.append("pronouns")
+            morph["is_reflexive"] = True
+        modules.append("rektion")
+        morph["rektion_pattern"] = raw
+        morph["preposition"] = prep_p.lower()
+        morph["case"] = kasus_p.capitalize()
+        if verb_core in STRONG_VERBS_KNOWN:
+            modules.append("strong_verbs")
+            morph["verb_class"] = "strong"
+        return "verb", "", "", morph, modules
 
     is_single_verb = (
         len(words_in_lemma) == 1
-        and low[0].islower()
+        and lemma[0].islower()
         and (low.endswith(("en", "eln", "ern", "tun")) or low == "sein")
     )
     is_refl_verb = (
@@ -149,9 +205,12 @@ def classify_entry(display_de: str, lemma: str) -> tuple[str, str, str, dict[str
         if is_reflexive:
             modules.append("reflexive")
             morph["is_reflexive"] = True
-        if has_rektion or verb_core in {"helfen", "danken", "gehören", "gefallen", "passen", "schmecken", "antworten", "gratulieren", "zuhören", "glauben", "wehtun", "warten", "träumen"}:
+        if has_rektion or verb_core in {"helfen", "danken", "gehören", "gefallen", "passen", "schmecken", "antworten", "gratulieren", "zuhören", "glauben", "wehtun", "warten", "träumen", "folgen"}:
             modules.append("rektion")
             morph["rektion_raw"] = raw
+            dat_m = re.search(r"\+\s*(Dat\.?|Dativ|Akk\.?|Akkusativ)", raw, re.IGNORECASE)
+            if dat_m:
+                morph["case"] = "Dat" if dat_m.group(1).lower().startswith("dat") else "Akk"
         if lemma in STRONG_VERBS_KNOWN or verb_core in STRONG_VERBS_KNOWN:
             modules.append("strong_verbs")
             morph["verb_class"] = "strong"
@@ -168,7 +227,12 @@ def classify_entry(display_de: str, lemma: str) -> tuple[str, str, str, dict[str
             modules.append("wechsel")
         return "verb", "", "", morph, modules
 
-    # 6. Сталі фрази / речення / колокації
+    # 6. Іменники без артикля (наприклад, Weihnachten)
+    if len(words_in_lemma) == 1 and lemma[0].isupper() and not raw.endswith(("!", "?")):
+        modules.append("articles")
+        return "noun", "pl" if lemma == "Weihnachten" else "", "", {"noun": lemma}, modules
+
+    # 7. Сталі вирази / ідіоми / колокації
     if len(words_in_lemma) >= 2 or raw.endswith((".", "!")):
         if is_reflexive:
             modules.append("reflexive")
@@ -178,18 +242,38 @@ def classify_entry(display_de: str, lemma: str) -> tuple[str, str, str, dict[str
             modules.append("wechsel")
         return "phrase", "", "", {"phrase": raw}, modules
 
-    # 7. Прикметники
+    # 8. Прикметники
     return "adj", "", "", {}, modules
 
 
-def parse_vocabulary_text(content: str) -> list[dict[str, Any]]:
+def _normalize_main_vocab_entry(de_part: str) -> tuple[str, str]:
+    """Повертає (lemma, spoken) для запису конспекту з уніфікацією дієслів із прийменниками."""
+    # Перевірка конструкції типу "sich freuen auf + Akk." або "warten auf + Akkusativ (hat gewartet)"
+    no_parens = re.sub(r"\([^)]*\)", "", de_part).strip()
+    m = re.match(
+        r"^((?:sich\s+)?[a-zäöüß]+)\s+([a-zäöüß]+)\s*\+\s*(Nom\.?|Nominativ|Akk\.?|Akkusativ|Dat\.?|Dativ)\s*$",
+        no_parens,
+        flags=re.IGNORECASE,
+    )
+    if m:
+        base_verb = m.group(1).strip()
+        prep = m.group(2).lower()
+        raw_case = m.group(3).lower()
+        kasus = "Nom" if raw_case.startswith("nom") else ("Dat" if raw_case.startswith("dat") else "Akk")
+        return f"{base_verb} ({prep} + {kasus})", base_verb
+    return normalize_lemma(de_part), clean_spoken_lemma(de_part)
+
+
+def parse_vocabulary_text(content: str, *, include_extracted: bool = False) -> list[dict[str, Any]]:
     """
     Надійно розбирає файл user_vocabulary_full.txt із датами, табами, тире
     та дворядковими записами (де німецьке слово на одному рядку, а переклад на наступному).
+    Відфільтровує сирі речення, вигуки та очевидні прозорі комбінації.
     """
     lines = [line.strip() for line in content.splitlines()]
     current_date = ""
     entries: list[dict[str, Any]] = []
+    seen_lemmas: set[str] = set()
     idx = 0
 
     while idx < len(lines):
@@ -237,9 +321,12 @@ def parse_vocabulary_text(content: str) -> list[dict[str, Any]]:
         if not de_part or not uk_part:
             continue
 
-        lemma = normalize_lemma(de_part)
-        spoken = clean_spoken_lemma(de_part)
+        if de_part.strip() in SKIP_MAIN_VOCAB_RAW:
+            continue
+
+        lemma, spoken = _normalize_main_vocab_entry(de_part)
         pos, gender, plural, morph, modules = classify_entry(de_part, lemma)
+        seen_lemmas.add(lemma)
 
         entries.append(
             {
@@ -255,6 +342,28 @@ def parse_vocabulary_text(content: str) -> list[dict[str, Any]]:
                 "modules": modules,
             }
         )
+
+    if include_extracted:
+        for de_part, uk_part, ldate in EXTRACTED_CLEAN_WORDS:
+            lemma, spoken = _normalize_main_vocab_entry(de_part)
+            if lemma in seen_lemmas:
+                continue
+            pos, gender, plural, morph, modules = classify_entry(de_part, lemma)
+            seen_lemmas.add(lemma)
+            entries.append(
+                {
+                    "lemma": lemma,
+                    "display_headword": de_part,
+                    "spoken_lemma": spoken,
+                    "translation": uk_part,
+                    "pos": pos,
+                    "gender": gender,
+                    "plural": plural,
+                    "lesson_date": ldate,
+                    "morphology": morph,
+                    "modules": modules,
+                }
+            )
 
     return entries
 
@@ -323,18 +432,18 @@ def parse_strong_verbs_text(content: str) -> list[dict[str, Any]]:
 
 def parse_preposition_verbs_text(content: str) -> list[dict[str, Any]]:
     """
-    Парсить data/vocab/preposition_verbs.txt (3 колонки через Tab):
-    Pattern (Infinitiv + Prep + Kasus) | Example DE | Переклад
+    Парсить data/vocab/preposition_verbs.txt (2 колонки через Tab — чистий словник без речень):
+    Pattern (Infinitiv + Prep + Kasus) | Переклад
     """
     entries: list[dict[str, Any]] = []
     for raw_line in content.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#"):
             continue
-        parts = [p.strip() for p in line.split("\t")]
-        if len(parts) < 3:
+        parts = [p.strip() for p in line.split("\t") if p.strip()]
+        if len(parts) < 2:
             continue
-        pattern, example_de, translation = parts[:3]
+        pattern, translation = parts[0], parts[-1]
         is_refl = pattern.startswith(("s. ", "sich ", "(s.) "))
         is_sep = "|" in pattern
         m = re.match(r"^(.*?)\s+([a-zäöüß]+)\s*\+\s*(Nom|Akk|Dat)\s*$", pattern, flags=re.IGNORECASE)
@@ -357,7 +466,6 @@ def parse_preposition_verbs_text(content: str) -> list[dict[str, Any]]:
             "rektion_pattern": display_clean,
             "preposition": prep,
             "case": kasus,
-            "example_de": example_de,
             "is_reflexive": is_refl,
         }
         if is_sep:
@@ -368,7 +476,7 @@ def parse_preposition_verbs_text(content: str) -> list[dict[str, Any]]:
             "praesens": "",
             "praeteritum": "",
             "perfekt": "",
-            "note": f"Приклад: {example_de}",
+            "note": f"Керування: {display_clean}",
             "constructions": [
                 {"pattern": display_clean, "meaning": translation}
             ],
@@ -391,6 +499,146 @@ def parse_preposition_verbs_text(content: str) -> list[dict[str, Any]]:
     return entries
 
 
+def parse_connectors_text(content: str) -> list[dict[str, Any]]:
+    """
+    Парсить data/vocab/connectors.txt (4 колонки через Tab):
+    Слово | Порядок слів | Група значення | Переклад
+    """
+    order_labels = {
+        "pos_0": "Позиція 0 (прямий порядок)",
+        "pos_1_inversion": "Позиція 1 (інверсія: дієслово зразу після)",
+        "mittelfeld": "Середина речення (Mittelfeld)",
+        "subordinate_end": "Підрядне речення (дієслово в кінець)",
+    }
+    entries: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("\t") if p.strip()]
+        if len(parts) < 4:
+            continue
+        word, word_order, meaning_group, translation = parts[:4]
+        morph = {
+            "word_order": word_order,
+            "meaning_group": meaning_group,
+        }
+        popup = {
+            "type": "conj",
+            "word": word,
+            "translation": translation,
+            "note": f"{order_labels.get(word_order, word_order)} · {meaning_group}",
+        }
+        entries.append(
+            {
+                "lemma": word,
+                "display_headword": word,
+                "spoken_lemma": word,
+                "translation": translation,
+                "pos": "connector",
+                "gender": "",
+                "plural": "",
+                "lesson_date": "",
+                "morphology": morph,
+                "popup": popup,
+                "modules": ["connectors"],
+            }
+        )
+    return entries
+
+
+def parse_questions_text(content: str) -> list[dict[str, Any]]:
+    """
+    Парсить data/vocab/questions.txt (4 колонки через Tab):
+    Питальне слово | Категорія | Відмінок / Роль | Переклад
+    """
+    entries: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("\t") if p.strip()]
+        if len(parts) < 4:
+            continue
+        question, group, case_role, translation = parts[:4]
+        spoken = clean_spoken_lemma(question)
+        modules = ["questions"]
+        if "прийменником" in group.lower():
+            modules.append("rektion")
+        morph = {
+            "group": group,
+            "case_role": case_role,
+        }
+        popup = {
+            "type": "conj",
+            "word": question,
+            "translation": translation,
+            "note": f"{group} · {case_role}",
+        }
+        entries.append(
+            {
+                "lemma": question,
+                "display_headword": question,
+                "spoken_lemma": spoken,
+                "translation": translation,
+                "pos": "question",
+                "gender": "",
+                "plural": "",
+                "lesson_date": "",
+                "morphology": morph,
+                "popup": popup,
+                "modules": modules,
+            }
+        )
+    return entries
+
+
+def parse_pronouns_text(content: str) -> list[dict[str, Any]]:
+    """
+    Парсить data/vocab/pronouns.txt (4 колонки через Tab):
+    Лемма | Тип | Форми (Nom / Akk / Dat) | Переклад
+    """
+    entries: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("\t") if p.strip()]
+        if len(parts) < 4:
+            continue
+        lemma, ptype, forms, translation = parts[:4]
+        spoken = clean_spoken_lemma(lemma)
+        modules = ["pronouns"]
+        if ptype == "Зворотний":
+            modules.append("reflexive")
+        morph = {
+            "pronoun_type": ptype,
+            "forms": forms,
+        }
+        popup = {
+            "type": "conj",
+            "word": lemma,
+            "translation": translation,
+            "note": f"{ptype}: {forms}",
+        }
+        entries.append(
+            {
+                "lemma": lemma,
+                "display_headword": lemma,
+                "spoken_lemma": spoken,
+                "translation": translation,
+                "pos": "pronoun",
+                "gender": "",
+                "plural": "",
+                "lesson_date": "",
+                "morphology": morph,
+                "popup": popup,
+                "modules": modules,
+            }
+        )
+    return entries
+
+
 def load_default_vocab_file(vocab_path: Path) -> list[dict[str, Any]]:
     if not vocab_path.is_file():
         return []
@@ -399,4 +647,10 @@ def load_default_vocab_file(vocab_path: Path) -> list[dict[str, Any]]:
         return parse_strong_verbs_text(text)
     if vocab_path.name == "preposition_verbs.txt":
         return parse_preposition_verbs_text(text)
-    return parse_vocabulary_text(text)
+    if vocab_path.name == "connectors.txt":
+        return parse_connectors_text(text)
+    if vocab_path.name == "questions.txt":
+        return parse_questions_text(text)
+    if vocab_path.name == "pronouns.txt":
+        return parse_pronouns_text(text)
+    return parse_vocabulary_text(text, include_extracted=(vocab_path.name == "user_vocabulary_full.txt"))

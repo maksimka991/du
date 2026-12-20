@@ -126,3 +126,31 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertEqual(mp3.status_code, 200)
         self.assertEqual(mp3.headers["content-type"], "audio/mpeg")
         self.assertGreater(len(mp3.content), 10000)
+
+    def test_clean_dictionaries_no_sentences_and_source_filters(self):
+        self.client.post("/api/words/sync")
+        all_data = self.client.get("/api/words").json()
+        src_counts = all_data["source_counts"]
+        self.assertGreaterEqual(src_counts.get("strong_verbs", 0), 150)
+        self.assertGreaterEqual(src_counts.get("preposition_verbs", 0), 115)
+        self.assertGreaterEqual(src_counts.get("connectors", 0), 32)
+        self.assertGreaterEqual(src_counts.get("questions", 0), 30)
+        self.assertGreaterEqual(src_counts.get("pronouns", 0), 24)
+
+        prep_words = self.client.get("/api/words?source_list=preposition_verbs").json()["words"]
+        self.assertGreaterEqual(len(prep_words), 115)
+        for item in prep_words:
+            self.assertNotIn("example_de", item["morphology"])
+
+        all_lemmas = {w["lemma"] for w in all_data["words"]}
+        for clutter in ("Es regnet.", "Vorsicht!", "Wenn?", "die Wohnung aufräumen", "sich freuen auf"):
+            self.assertNotIn(clutter, all_lemmas)
+        for clean_word in ("regnen", "schneien", "wolkig", "bewölkt", "verlassen", "niedrig", "hoch", "genug"):
+            self.assertIn(clean_word, all_lemmas)
+
+        self.assertIn("sein", all_lemmas)
+        self.assertIn("sein (його)", all_lemmas)
+
+        weihn = self.client.get("/api/words?search=Weihnachten").json()["words"]
+        self.assertTrue(weihn)
+        self.assertEqual(weihn[0]["pos"], "noun")

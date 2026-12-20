@@ -232,12 +232,18 @@ def sync_master_vocabulary() -> dict[str, int]:
         (DEMO_DIR / "user_vocabulary_full.txt", "main_vocab"),
         (DEMO_DIR / "vocab" / "strong_verbs.txt", "strong_verbs"),
         (DEMO_DIR / "vocab" / "preposition_verbs.txt", "preposition_verbs"),
+        (DEMO_DIR / "vocab" / "connectors.txt", "connectors"),
+        (DEMO_DIR / "vocab" / "questions.txt", "questions"),
+        (DEMO_DIR / "vocab" / "pronouns.txt", "pronouns"),
     ]
+    specialized_sources = ("strong_verbs", "preposition_verbs", "connectors", "questions", "pronouns")
 
     added = 0
+    valid_lemmas: set[str] = set()
     with closing(get_connection()) as conn, conn:
         for path, source_name in vocab_sources:
             for item in load_default_vocab_file(path):
+                valid_lemmas.add(item["lemma"])
                 popup_str = json.dumps(item.get("popup", {}), ensure_ascii=False)
                 cur = conn.execute(
                     """
@@ -248,11 +254,37 @@ def sync_master_vocabulary() -> dict[str, int]:
                     )
                     VALUES (?, ?, ?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?)
                     ON CONFLICT(lemma) DO UPDATE SET
+                        display_headword = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') THEN excluded.display_headword
+                            WHEN words.source_list = 'main_vocab' THEN excluded.display_headword
+                            ELSE words.display_headword
+                        END,
+                        spoken_lemma = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') THEN excluded.spoken_lemma
+                            ELSE words.spoken_lemma
+                        END,
+                        pos = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') THEN excluded.pos
+                            WHEN words.source_list = 'main_vocab' THEN excluded.pos
+                            ELSE words.pos
+                        END,
+                        gender = CASE WHEN excluded.gender != '' THEN excluded.gender ELSE words.gender END,
                         lesson_date = CASE WHEN words.lesson_date = '' THEN excluded.lesson_date ELSE words.lesson_date END,
                         plural = CASE WHEN words.plural = '' THEN excluded.plural ELSE words.plural END,
-                        morphology_json = CASE WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs') THEN excluded.morphology_json ELSE words.morphology_json END,
-                        popup_json = CASE WHEN words.popup_json = '{}' AND excluded.popup_json != '{}' THEN excluded.popup_json ELSE words.popup_json END,
-                        source_list = CASE WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs') THEN excluded.source_list ELSE words.source_list END
+                        morphology_json = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') THEN excluded.morphology_json
+                            WHEN words.source_list = 'main_vocab' THEN excluded.morphology_json
+                            ELSE words.morphology_json
+                        END,
+                        popup_json = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') AND excluded.popup_json != '{}' THEN excluded.popup_json
+                            WHEN words.popup_json = '{}' AND excluded.popup_json != '{}' THEN excluded.popup_json
+                            ELSE words.popup_json
+                        END,
+                        source_list = CASE
+                            WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs', 'connectors', 'questions', 'pronouns') THEN excluded.source_list
+                            ELSE words.source_list
+                        END
                     """,
                     (
                         item["lemma"],
@@ -278,6 +310,12 @@ def sync_master_vocabulary() -> dict[str, int]:
                         extra_mods.append("strong_verbs")
                     if source_name == "preposition_verbs" and "rektion" not in extra_mods:
                         extra_mods.append("rektion")
+                    if source_name == "connectors" and "connectors" not in extra_mods:
+                        extra_mods.append("connectors")
+                    if source_name == "questions" and "questions" not in extra_mods:
+                        extra_mods.append("questions")
+                    if source_name == "pronouns" and "pronouns" not in extra_mods:
+                        extra_mods.append("pronouns")
                     for mod_slug in extra_mods:
                         conn.execute(
                             "INSERT OR IGNORE INTO word_modules (word_id, module_slug) VALUES (?, ?)",
@@ -295,6 +333,7 @@ def sync_master_vocabulary() -> dict[str, int]:
 
         for c in card_rows:
             lemma = normalize_lemma(c["headword"])
+            valid_lemmas.add(lemma)
             spoken = clean_spoken_lemma(c["headword"])
             pos, gender, plural, morph, modules = classify_entry(c["headword"], lemma)
             pos = c["part_of_speech"] or pos
@@ -338,6 +377,13 @@ def sync_master_vocabulary() -> dict[str, int]:
                         "INSERT OR IGNORE INTO word_modules (word_id, module_slug) VALUES (?, ?)",
                         (w_row["id"], mod_slug),
                     )
+
+        # Видаляємо застарілі записи-сміття (сирі речення/вигуки/дублі), яких більше немає у чистих словниках
+        if valid_lemmas:
+            existing_rows = conn.execute("SELECT id, lemma FROM words").fetchall()
+            stale_ids = [(r["id"],) for r in existing_rows if r["lemma"] not in valid_lemmas]
+            if stale_ids:
+                conn.executemany("DELETE FROM words WHERE id = ?", stale_ids)
 
         # Індексуємо канонічні попапи з токенів речень та будуємо перехресний індекс sentence_words
         word_lookup: dict[str, int] = {}
@@ -668,6 +714,7 @@ def get_dictionary_words(
     pos: Optional[str] = None,
     status: Optional[str] = None,
     module_slug: Optional[str] = None,
+    source_list: Optional[str] = None,
     search: Optional[str] = None,
     limit: int = 1000,
 ) -> Dict[str, Any]:
@@ -697,6 +744,9 @@ def get_dictionary_words(
         if module_slug and module_slug != "all":
             query += " AND EXISTS (SELECT 1 FROM word_modules AS wm2 WHERE wm2.word_id = w.id AND wm2.module_slug = ?)"
             params.append(module_slug)
+        if source_list and source_list != "all":
+            query += " AND w.source_list = ?"
+            params.append(source_list)
         if search:
             query += " AND (w.display_headword LIKE ? OR w.lemma LIKE ? OR w.translation LIKE ?)"
             like = f"%{search}%"
@@ -714,6 +764,10 @@ def get_dictionary_words(
             r["status"]: r["cnt"]
             for r in conn.execute("SELECT status, COUNT(*) AS cnt FROM words GROUP BY status").fetchall()
         }
+        source_counts = {
+            r["source_list"]: r["cnt"]
+            for r in conn.execute("SELECT source_list, COUNT(*) AS cnt FROM words GROUP BY source_list").fetchall()
+        }
         total = conn.execute("SELECT COUNT(*) FROM words").fetchone()[0]
 
     words_list = []
@@ -728,8 +782,10 @@ def get_dictionary_words(
     return {
         "words": words_list,
         "total": total,
+        "filtered_count": len(words_list),
         "pos_counts": pos_counts,
         "status_counts": status_counts,
+        "source_counts": source_counts,
     }
 
 

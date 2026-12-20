@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=8" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -185,8 +185,17 @@
         <button class="subtab-pill" data-vdb-tab="radar">🎯 Радар особистих граблів</button>
       </div>
 
-      <!-- Підвкладка 4.1: Словник за частинами мови -->
+      <!-- Підвкладка 4.1: Чисті словники та частини мови -->
       <div id="vdb-panel-dict" class="builder-panel">
+        <div class="subtabs-strip compact vdb-source-strip" id="vdb-source-tabs">
+          <button class="subtab-pill active" data-source="all">📚 Усі словники (<span data-src-count="all">0</span>)</button>
+          <button class="subtab-pill" data-source="main_vocab">🗒 Конспект (<span data-src-count="main_vocab">0</span>)</button>
+          <button class="subtab-pill" data-source="strong_verbs">🔥 Сильні (<span data-src-count="strong_verbs">0</span>)</button>
+          <button class="subtab-pill" data-source="preposition_verbs">🧲 З прийменниками (<span data-src-count="preposition_verbs">0</span>)</button>
+          <button class="subtab-pill" data-source="connectors">🔗 Сполучники (<span data-src-count="connectors">0</span>)</button>
+          <button class="subtab-pill" data-source="questions">❓ Питальники (<span data-src-count="questions">0</span>)</button>
+          <button class="subtab-pill" data-source="pronouns">👥 Займенники (<span data-src-count="pronouns">0</span>)</button>
+        </div>
         <div class="vdb-toolbar">
           <div class="subtabs-strip compact" id="vdb-pos-tabs">
             <button class="subtab-pill active" data-pos="all">Усі</button>
@@ -194,9 +203,10 @@
             <button class="subtab-pill" data-pos="verb">Дієслова</button>
             <button class="subtab-pill" data-pos="adj">Прикметники</button>
             <button class="subtab-pill" data-pos="adv">Прислівники</button>
+            <button class="subtab-pill" data-pos="connector">Сполучники</button>
             <button class="subtab-pill" data-pos="question">Питальні</button>
-            <button class="subtab-pill" data-pos="connector">Зв'язки</button>
-            <button class="subtab-pill" data-pos="phrase">Фрази</button>
+            <button class="subtab-pill" data-pos="pronoun">Займенники</button>
+            <button class="subtab-pill" data-pos="phrase">Сталі вирази</button>
           </div>
           <div class="vdb-filters-right">
             <select id="vdb-status-filter" class="control-select">
@@ -205,7 +215,7 @@
               <option value="backlog">⏳ У черзі</option>
               <option value="mastered">✅ Вивчено</option>
             </select>
-            <input type="search" id="vdb-search" class="control-input" placeholder="Пошук серед усіх 368+ слів..." />
+            <input type="search" id="vdb-search" class="control-input" placeholder="Пошук по слову або перекладу..." />
           </div>
         </div>
         <div id="vdb-table-wrap" class="vdb-table-wrap"></div>
@@ -475,10 +485,10 @@
   </footer>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=7"></script>
-  <script src="/static/modules/grammar_labs.js?v=7"></script>
-  <script src="/static/modules/vocab_radar.js?v=7"></script>
-  <script src="/static/modules/pip_and_export.js?v=7"></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/modules/exercises_workbench.js?v=8"></script>
+  <script src="/static/modules/grammar_labs.js?v=8"></script>
+  <script src="/static/modules/vocab_radar.js?v=8"></script>
+  <script src="/static/modules/pip_and_export.js?v=8"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

@@ -145,9 +145,16 @@ def api_get_words(
     pos: Optional[str] = Query(None),
     status: Optional[str] = Query(None),
     module_slug: Optional[str] = Query(None),
+    source_list: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
 ):
-    return get_dictionary_words(pos=pos, status=status, module_slug=module_slug, search=search)
+    return get_dictionary_words(
+        pos=pos,
+        status=status,
+        module_slug=module_slug,
+        source_list=source_list,
+        search=search,
+    )
 
 
 @app.post("/api/words/sync")

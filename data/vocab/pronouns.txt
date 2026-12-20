@@ -1,0 +1,27 @@
+# Особові, присвійні та зворотні займенники (Personal-, Possessiv-, Reflexivpronomen)
+# Формат: Лемма | Тип | Форми (Nom / Akk / Dat або відмінки) | Переклад (укр.)
+ich	Особовий	Nom: ich · Akk: mich · Dat: mir	я (мене / мені)
+du	Особовий	Nom: du · Akk: dich · Dat: dir	ти (тебе / тобі)
+er	Особовий	Nom: er · Akk: ihn · Dat: ihm	він (його / йому)
+sie (вона)	Особовий	Nom: sie · Akk: sie · Dat: ihr	вона (її / їй)
+es	Особовий	Nom: es · Akk: es · Dat: ihm	воно (його / йому)
+wir	Особовий	Nom: wir · Akk: uns · Dat: uns	ми (нас / нам)
+ihr	Особовий	Nom: ihr · Akk: euch · Dat: euch	ви — друзі (вас / вам)
+sie (вони)	Особовий	Nom: sie · Akk: sie · Dat: ihnen	вони (їх / їм)
+Sie (Ви — ввічливо)	Особовий	Nom: Sie · Akk: Sie · Dat: Ihnen	Ви (Вас / Вам)
+mein	Присвійний	mein / meine / meinen (Akk m) / meinem (Dat m/n) / meiner (Dat f)	мій, моя, моє, мої
+dein	Присвійний	dein / deine / deinen (Akk m) / deinem (Dat m/n) / deiner (Dat f)	твій, твоя, твоє, твої
+sein (його)	Присвійний	sein / seine / seinen (Akk m) / seinem (Dat m/n) / seiner (Dat f)	його (чол./сер. рід)
+ihr (її)	Присвійний	ihr / ihre / ihren (Akk m) / ihrem (Dat m/n) / ihrer (Dat f)	її (жін. рід)
+unser	Присвійний	unser / unsere / unseren (Akk m) / unserem (Dat m/n) / unserer (Dat f)	наш, наша, наше, наші
+euer	Присвійний	euer / eure / euren (Akk m) / eurem (Dat m/n) / eurer (Dat f)	ваш (друзі)
+ihr (їхній)	Присвійний	ihr / ihre / ihren (Akk m) / ihrem (Dat m/n) / ihrer (Dat f)	їхній
+Ihr (Ваш — ввічливо)	Присвійний	Ihr / Ihre / Ihren (Akk m) / Ihrem (Dat m/n) / Ihrer (Dat f)	Ваш (ввічливо)
+mich / mir (sich — ich)	Зворотний	Akk: mich · Dat (з іншим Akk): mir	себе / собі (для ich)
+dich / dir (sich — du)	Зворотний	Akk: dich · Dat (з іншим Akk): dir	себе / собі (для du)
+sich (er/sie/es/sie/Sie)	Зворотний	Akk: sich · Dat: sich	себе / собі (для 3 особи і Sie)
+uns (sich — wir)	Зворотний	Akk: uns · Dat: uns	себе / собі / одне одного (для wir)
+euch (sich — ihr)	Зворотний	Akk: euch · Dat: euch	себе / собі / одне одного (для ihr)
+man	Неозначений	Nom: man · Akk: einen · Dat: einem	безособове «кажуть / можна / треба»
+jemand	Неозначений	Nom: jemand · Akk: jemanden · Dat: jemandem	хтось
+niemand	Неозначений	Nom: niemand · Akk: niemanden · Dat: niemandem	ніхто

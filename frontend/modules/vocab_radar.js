@@ -6,6 +6,7 @@ window.DuApp = window.DuApp || {};
 (function () {
   const vdb = {
     subtab: "dict",
+    source: "all",
     pos: "all",
     status: "all",
     search: "",
@@ -18,9 +19,84 @@ window.DuApp = window.DuApp || {};
     adj: "Прикметник",
     adv: "Прислівник",
     question: "Питальне",
-    connector: "Зв'язка",
-    phrase: "Фраза",
+    connector: "Сполучник",
+    pronoun: "Займенник",
+    phrase: "Сталий вираз",
   };
+
+  const ORDER_LABELS = {
+    pos_0: "🟢 Поз. 0",
+    pos_1_inversion: "🟡 Інверсія",
+    subordinate_end: "🔴 Дієслово в кінець",
+    mittelfeld: "🔵 Mittelfeld",
+  };
+
+  const GENDER_ARTICLES = {
+    m: "der",
+    f: "die",
+    n: "das",
+    pl: "Pl.",
+  };
+
+  function formatWordForms(w) {
+    const m = w.morphology || {};
+    const chips = [];
+
+    if (w.pos === "noun") {
+      const art = m.article || GENDER_ARTICLES[w.gender] || "";
+      if (art) chips.push(`<span class="vdb-form-chip">${esc(art)}</span>`);
+      if (m.plural_only || w.gender === "pl") {
+        chips.push(`<span class="vdb-form-sub">тільки множина</span>`);
+      } else if (w.plural || m.plural_hint) {
+        chips.push(`<span class="vdb-form-sub">Pl: ${esc(w.plural || m.plural_hint)}</span>`);
+      }
+      return chips.length ? chips.join(" ") : "—";
+    }
+
+    if (w.pos === "verb") {
+      if (m.praesens_er || m.praeteritum || m.perfekt) {
+        const parts = [m.praesens_er, m.praeteritum, m.perfekt].filter(Boolean);
+        chips.push(`<span class="vdb-forms-line">${esc(parts.join(" · "))}</span>`);
+      }
+      if (m.preposition && m.case) {
+        chips.push(`<span class="vdb-form-chip">🧲 ${esc(m.preposition)} + ${esc(m.case)}</span>`);
+      } else if (m.case) {
+        chips.push(`<span class="vdb-form-chip">+ ${esc(m.case)}</span>`);
+      }
+      if (m.is_reflexive) {
+        chips.push(`<span class="vdb-form-sub">🪞 sich</span>`);
+      }
+      if (m.prefix_type === "trennbar") {
+        chips.push(`<span class="vdb-form-sub">✂️ trennbar</span>`);
+      } else if (m.prefix_type === "untrennbar") {
+        chips.push(`<span class="vdb-form-sub">🔒 untrennbar</span>`);
+      }
+      return chips.length ? chips.join(" ") : "—";
+    }
+
+    if (w.pos === "connector") {
+      const ord = ORDER_LABELS[m.word_order] || m.word_order || "";
+      if (ord) chips.push(`<span class="vdb-form-chip">${esc(ord)}</span>`);
+      if (m.meaning_group || m.group) {
+        chips.push(`<span class="vdb-form-sub">${esc(m.meaning_group || m.group)}</span>`);
+      }
+      return chips.length ? chips.join(" ") : "—";
+    }
+
+    if (w.pos === "question") {
+      if (m.group) chips.push(`<span class="vdb-form-chip">${esc(m.group)}</span>`);
+      if (m.case_role) chips.push(`<span class="vdb-form-sub">${esc(m.case_role)}</span>`);
+      return chips.length ? chips.join(" ") : "—";
+    }
+
+    if (w.pos === "pronoun") {
+      if (m.pronoun_type) chips.push(`<span class="vdb-form-chip">${esc(m.pronoun_type)}</span>`);
+      if (m.forms) chips.push(`<span class="vdb-forms-line">${esc(m.forms)}</span>`);
+      return chips.length ? chips.join(" ") : "—";
+    }
+
+    return "—";
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -32,6 +108,7 @@ window.DuApp = window.DuApp || {};
 
   async function loadWords() {
     const params = new URLSearchParams();
+    if (vdb.source !== "all") params.set("source_list", vdb.source);
     if (vdb.pos !== "all") params.set("pos", vdb.pos);
     if (vdb.status !== "all") params.set("status", vdb.status);
     if (vdb.search) params.set("search", vdb.search);
@@ -41,6 +118,12 @@ window.DuApp = window.DuApp || {};
     vdb.words = data.words || [];
     const totalEl = document.getElementById("vdb-total-count");
     if (totalEl) totalEl.textContent = data.total || 0;
+
+    const srcCounts = data.source_counts || {};
+    document.querySelectorAll("[data-src-count]").forEach((el) => {
+      const key = el.dataset.srcCount;
+      el.textContent = key === "all" ? (data.total || 0) : (srcCounts[key] || 0);
+    });
     renderWordsTable();
   }
 
@@ -60,9 +143,9 @@ window.DuApp = window.DuApp || {};
           <button type="button" class="audio-chip vdb-speak" data-spoken="${esc(w.spoken_lemma)}" title="Озвучити чисту форму: ${esc(w.spoken_lemma)}">🔊</button>
           <strong>${esc(w.display_headword)}</strong>
         </td>
+        <td class="vdb-forms-cell">${formatWordForms(w)}</td>
         <td>${esc(w.translation)}</td>
         <td><span class="grammar-tag-pill">${esc(POS_LABELS[w.pos] || w.pos)}</span></td>
-        <td>${esc(w.lesson_date || "—")}</td>
         <td>
           <span class="level-pill" title="Скільки живих речень у базі вже містять це слово">${w.sentence_count} реч.</span>
         </td>
@@ -82,9 +165,9 @@ window.DuApp = window.DuApp || {};
         <thead>
           <tr>
             <th>Німецьке слово</th>
+            <th>Форми / Частинки</th>
             <th>Переклад</th>
             <th>Частина мови</th>
-            <th>Урок</th>
             <th>Покриття</th>
             <th>Статус</th>
           </tr>
@@ -164,6 +247,19 @@ window.DuApp = window.DuApp || {};
         document.getElementById("vdb-panel-radar").classList.toggle("hidden", vdb.subtab !== "radar");
         if (vdb.subtab === "dict") loadWords();
         if (vdb.subtab === "radar") loadRadar();
+      });
+    });
+
+    document.querySelectorAll("#vdb-source-tabs [data-source]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#vdb-source-tabs [data-source]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        vdb.source = btn.dataset.source;
+        vdb.pos = "all";
+        document.querySelectorAll("#vdb-pos-tabs [data-pos]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.pos === "all");
+        });
+        loadWords();
       });
     });
 
