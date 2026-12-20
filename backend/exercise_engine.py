@@ -380,7 +380,7 @@ def build_context_exercises(
 def get_grammar_labs_overview() -> list[dict[str, Any]]:
     result = []
     for slug, mod in GRAMMAR_LABS.items():
-        vocab_matches = get_dictionary_words(module_slug=slug, limit=60)
+        vocab_matches = get_dictionary_words(module_slug=slug, limit=250)
         result.append({
             "slug": slug,
             "title": mod["title"],
@@ -397,7 +397,7 @@ def get_grammar_lab_detail(slug: str) -> Optional[dict[str, Any]]:
     mod = GRAMMAR_LABS.get(slug)
     if not mod:
         return None
-    vocab_matches = get_dictionary_words(module_slug=slug, limit=80)
+    vocab_matches = get_dictionary_words(module_slug=slug, limit=250)
     return {
         **mod,
         "user_words": vocab_matches["words"],

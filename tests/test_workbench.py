@@ -85,11 +85,16 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
             self.assertTrue(len(ex[key]) > 0, f"Exercise {key} should not be empty")
 
         mods = self.client.get("/api/grammar/modules").json()["modules"]
-        self.assertEqual(len(mods), 9)
+        self.assertEqual(len(mods), 10)
         for mod in mods:
             self.assertEqual(mod["sub_exercises_count"], 5)
             detail = self.client.get(f"/api/grammar/modules/{mod['slug']}").json()
             self.assertEqual(len(detail["sub_exercises"]), 5)
+
+        strong_res = self.client.get("/api/words?module_slug=strong_verbs").json()
+        self.assertGreaterEqual(len(strong_res["words"]), 150)
+        rektion_res = self.client.get("/api/words?module_slug=rektion").json()
+        self.assertGreaterEqual(len(rektion_res["words"]), 115)
 
     def test_live_phrase_mistake_radar_and_mp3_export(self):
         self.client.post("/api/words/sync")

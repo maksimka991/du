@@ -55,10 +55,17 @@ WECHSEL_WORDS = {
 def clean_spoken_lemma(headword: str) -> str:
     """Повертає чистий німецький текст для озвучки TTS без службових позначок."""
     text = headword.strip()
+    # Прибираємо розділювач префікса "|": "ab|hängen" -> "abhängen"
+    text = text.replace("|", "")
+    # Розкриваємо скорочення рекції: "s. ärgern" -> "sich ärgern"
+    text = re.sub(r"^\(s\.\)\s*", "", text)
+    text = re.sub(r"^s\.\s+", "sich ", text)
+    # Прибираємо плейсхолдери etw / jdn / jdm на початку
+    text = re.sub(r"^(etw|jdn|jdm)\s+", "", text, flags=re.IGNORECASE)
     # Прибираємо граматичні примітки в дужках: (Pl.), (hat ...), (ist ...), (auf + Akk.)
     text = re.sub(r"\([^)]*\)", "", text).strip()
     # Прибираємо керування типу "+ Dat.", "+ Akkusativ"
-    text = re.sub(r"\+\s*(Dat\.?|Dativ|Akk\.?|Akkusativ|Gen\.?|Genitiv).*", "", text, flags=re.IGNORECASE).strip()
+    text = re.sub(r"\+\s*(Nom\.?|Nominativ|Dat\.?|Dativ|Akk\.?|Akkusativ|Gen\.?|Genitiv).*", "", text, flags=re.IGNORECASE).strip()
     # Прибираємо позначки множини після коми: "der Bahnhof, -¨e", "der Anwalt, die Anwälte", "der Löffel, ="
     if "," in text and not text.endswith(("!", "?", ".")):
         first_part = text.split(",", 1)[0].strip()
@@ -252,7 +259,144 @@ def parse_vocabulary_text(content: str) -> list[dict[str, Any]]:
     return entries
 
 
+def parse_strong_verbs_text(content: str) -> list[dict[str, Any]]:
+    """
+    Парсить data/vocab/strong_verbs.txt (5 колонок через Tab):
+    Infinitiv | Präsens | Präteritum | Perfekt | Переклад
+    """
+    entries: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) < 5:
+            continue
+        infinitiv, praesens, praeteritum, perfekt, translation = parts[:5]
+        is_modal = infinitiv in {"dürfen", "können", "mögen", "müssen", "sollen", "wollen"}
+        aux = "sein" if perfekt.startswith("ist ") else "haben"
+        spoken = clean_spoken_lemma(infinitiv)
+        lemma = infinitiv if "(" in infinitiv else spoken
+        modules = ["strong_verbs"]
+        if is_modal:
+            modules.append("modals")
+        # Виявляємо відокремлювані дієслова (якщо у Präsens є хвостик після дієслова)
+        p_tokens = praesens.split()
+        is_sep = len(p_tokens) >= 3 and p_tokens[-1] not in {"dabei", "recht", "spazieren", "stehen", "übrig", "zu"}
+        if is_sep:
+            modules.append("prefixes")
+
+        morph: dict[str, Any] = {
+            "verb_class": "modal" if is_modal else "strong",
+            "praesens_er": praesens,
+            "praeteritum": praeteritum,
+            "perfekt": perfekt,
+            "perfekt_aux": aux,
+        }
+        if is_sep:
+            morph["prefix_type"] = "trennbar"
+        popup = {
+            "type": "verb",
+            "infinitive": spoken,
+            "praesens": praesens,
+            "praeteritum": praeteritum,
+            "perfekt": perfekt,
+            "note": f"4 форми: {spoken} · {praesens} · {praeteritum} · {perfekt}",
+        }
+        entries.append(
+            {
+                "lemma": lemma,
+                "display_headword": infinitiv,
+                "spoken_lemma": spoken,
+                "translation": translation,
+                "pos": "verb",
+                "gender": "",
+                "plural": "",
+                "lesson_date": "",
+                "morphology": morph,
+                "popup": popup,
+                "modules": modules,
+            }
+        )
+    return entries
+
+
+def parse_preposition_verbs_text(content: str) -> list[dict[str, Any]]:
+    """
+    Парсить data/vocab/preposition_verbs.txt (3 колонки через Tab):
+    Pattern (Infinitiv + Prep + Kasus) | Example DE | Переклад
+    """
+    entries: list[dict[str, Any]] = []
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        parts = [p.strip() for p in line.split("\t")]
+        if len(parts) < 3:
+            continue
+        pattern, example_de, translation = parts[:3]
+        is_refl = pattern.startswith(("s. ", "sich ", "(s.) "))
+        is_sep = "|" in pattern
+        m = re.match(r"^(.*?)\s+([a-zäöüß]+)\s*\+\s*(Nom|Akk|Dat)\s*$", pattern, flags=re.IGNORECASE)
+        prep = m.group(2).lower() if m else ""
+        kasus = m.group(3).capitalize() if m else ""
+        raw_verb_part = m.group(1) if m else pattern
+        base_verb = clean_spoken_lemma(raw_verb_part)
+        display_clean = pattern.replace("|", "")
+        lemma = f"{base_verb} ({prep} + {kasus})" if prep and kasus else base_verb
+        spoken = base_verb
+
+        modules = ["rektion"]
+        if is_refl:
+            modules.append("reflexive")
+            modules.append("pronouns")
+        if is_sep:
+            modules.append("prefixes")
+
+        morph: dict[str, Any] = {
+            "rektion_pattern": display_clean,
+            "preposition": prep,
+            "case": kasus,
+            "example_de": example_de,
+            "is_reflexive": is_refl,
+        }
+        if is_sep:
+            morph["prefix_type"] = "trennbar"
+        popup = {
+            "type": "verb",
+            "infinitive": base_verb,
+            "praesens": "",
+            "praeteritum": "",
+            "perfekt": "",
+            "note": f"Приклад: {example_de}",
+            "constructions": [
+                {"pattern": display_clean, "meaning": translation}
+            ],
+        }
+        entries.append(
+            {
+                "lemma": lemma,
+                "display_headword": display_clean,
+                "spoken_lemma": spoken,
+                "translation": translation,
+                "pos": "verb",
+                "gender": "",
+                "plural": "",
+                "lesson_date": "",
+                "morphology": morph,
+                "popup": popup,
+                "modules": modules,
+            }
+        )
+    return entries
+
+
 def load_default_vocab_file(vocab_path: Path) -> list[dict[str, Any]]:
     if not vocab_path.is_file():
         return []
-    return parse_vocabulary_text(vocab_path.read_text(encoding="utf-8"))
+    text = vocab_path.read_text(encoding="utf-8")
+    if vocab_path.name == "strong_verbs.txt":
+        return parse_strong_verbs_text(text)
+    if vocab_path.name == "preposition_verbs.txt":
+        return parse_preposition_verbs_text(text)
+    return parse_vocabulary_text(text)

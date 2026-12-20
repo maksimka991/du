@@ -1,0 +1,120 @@
+# Liste Präpositional-Ergänzungen (Дієслова з прийменниками — 116 конструкцій, mein-deutschbuch.de)
+# Формат: Infinitiv + Präposition + Kasus | Приклад речення (de) | Переклад (укр.)
+# etw = Sache (Akk), jdn = Person (Akk), jdm = Person (Dat), s. = Reflexivpronomen
+ab|hängen von + Dat	Ob ich mitkomme, hängt vom Wetter ab.	залежати від
+achten auf + Akk	Achte immer auf den Straßenverkehr!	звертати увагу на, стежити за
+etw ändern an + Dat	Er sollte unbedingt etwas an seinem Aussehen ändern.	змінювати щось у
+etw an|fangen mit + Dat	Der Rentner kann mit seiner Freizeit nichts anfangen.	починати / робити щось із
+s. ängstigen um + Akk	Die Mutter ängstigt sich um ihre kleine Tochter.	хвилюватися, боятися за
+an|kommen auf + Akk	Es kommt darauf an.	залежати від (цього)
+jdn an|sehen als + Akk	Die Angestellten sehen Herrn A. nicht als Respektperson an.	розглядати, вважати когось за
+antworten auf + Akk	Warum antworten Sie nicht auf meine Fragen?	відповідати на (питання/лист)
+arbeiten als + Nom	Herr Meier hat früher als angelernter Maurer gearbeitet.	працювати (кимсь / за професією)
+arbeiten an + Dat	Im Sprachlabor können viele Asiaten an ihrer Aussprache arbeiten.	працювати над
+arbeiten bei + Dat	Mein Neffe arbeitet bei der Telekom in Hamburg.	працювати в (компанії/установі)
+s. ärgern über + Akk	Ständig ärgert sich mein Chef über die Banken.	злитися, сердитися через
+auf|hören mit + Dat	Wann hörst du endlich mit deiner Nörgelei auf?	переставати, припиняти
+auf|passen auf + Akk	Pass ja gut auf deine kleine Schwester auf.	наглядати за, берегти
+s. auf|regen über + Akk	Warum regst du dich immer über alles auf?	хвилюватися, дратуватися через
+aus|geben für + Akk	Wofür gibst du dein ganzes Geld aus?	витрачати (гроші) на
+s. bedanken bei + Dat	Wir müssen uns bei Herrn Gruls bedanken.	дякувати комусь
+s. bedanken für + Akk	Wir müssen uns bei ihm für seine Hilfe bedanken.	дякувати за
+s. beeilen mit + Dat	Bitte beeil dich mit deinen Hausaufgaben.	поспішати із
+beginnen mit + Dat	Nach dem Essen könnten wir mit dem Aufräumen beginnen.	починати із
+s. beklagen bei + Dat	Dein Nachbar hat sich beim Hausmeister beklagt.	скаржитися комусь
+s. beklagen über + Akk	Die alte Dame hat sich über Ihren Hund beklagt.	скаржитися на
+s. bemühen um + Akk	Karl bemüht sich schon seit Monaten um einen neuen Job.	докладати зусиль для, домагатися
+berichten über + Akk	Worüber hat der Journalist so lange berichtet?	повідомляти, розповідати про
+s. beschweren bei + Dat	Der Sohn hat sich bei seiner Mutter beschwert.	скаржитися комусь
+s. beschweren über + Akk	Der Sohn hat sich bei ihr über seinen Vater beschwert.	скаржитися на
+s. bewerben um + Akk	Florian hat sich um die Stelle als Buchhalter beworben.	подавати заявку на (роботу/посаду)
+s. bezeichnen als + Akk	Franz-Joseph bezeichnet sich selbst als Alkoholiker.	називати себе, характеризувати як
+jdn bitten um + Akk	Dürfte ich Sie um diesen Tanz bitten?	просити когось про
+jdn bringen zu + Dat	Dieser Mann bringt mich noch zum Wahnsinn.	доводити когось до
+jdm danken für + Akk	Der Fremde dankt mir für meine Hilfe.	дякувати комусь за
+denken an + Akk	Im Urlaub habe ich immer nur an dich gedacht.	думати про
+s. eignen für + Akk	Dafür eignet sich das Material nicht.	підходити, годитися для
+s. einigen auf + Akk	Worauf habt ihr euch geeinigt?	домовлятися про (дійти згоди щодо)
+s. einigen mit + Dat	Worauf habt ihr euch mit dem Vorstand geeinigt?	домовлятися з кимось
+jdn ein|laden zu + Dat	Warum hat Sebastian uns nicht zu seiner Party eingeladen?	запрошувати когось на
+s. ekeln vor + Dat	Meine Frau ekelt sich so sehr vor Regenwürmern.	гидувати, мати огиду до
+s. entscheiden für + Akk	Wofür hat sich unsere Kollegin entschieden?	вирішувати на користь, обирати
+s. entschließen zu + Dat	Wozu habt ihr euch entschlossen?	наважуватися на, приймати рішення про
+s. entschuldigen für + Akk	Liebste Tochter, hast du dich bei deiner Mutter für dein schlechtes Benehmen entschuldigt?	вибачатися за (bei + Dat: перед ким)
+s. erholen von + Dat	Jetzt muss ich mich von den Strapazen erholen.	відпочивати, відновлюватися від
+s. erinnern an + Akk	An ihn kann ich mich leider nicht mehr erinnern.	згадувати, пам'ятати про
+s. erkundigen bei + Dat	Ihr solltet euch direkt beim Hersteller erkundigen.	дізнаватися, розпитувати в когось
+s. erkundigen nach + Dat	Die Touristen haben sich bei uns nach dem Weg erkundigt.	розпитувати про (щось)
+s. ernähren von + Dat	Weshalb ernährt ihr euch nur von Körnern?	харчуватися чимось
+jdn erziehen zu + Dat	Die Eltern haben ihre Kinder recht früh zur Selbständigkeit erzogen.	виховувати когось до (чогось)
+fliehen vor + Dat	Die Tiere müssen vor dem hungrigen Wolfsrudel fliehen.	тікати від
+fragen nach + Dat	Herr Reichert hat schon mehrmals nach Ihnen gefragt.	питати про
+s. freuen auf + Akk	Die Schulkinder freuen sich schon auf die Schulferien.	радіти (майбутній події), чекати з нетерпінням
+s. freuen über + Akk	Die Kinder haben sich über die vielen Geschenke gefreut.	радіти (тому, що вже є/сталося)
+s. fürchten vor + Dat	Warum fürchten Sie sich vor einem Gewitter?	боятися чогось
+gehören zu + Dat	Zu wem gehört dieser kläffende Köter dort?	належати до
+es geht um + Akk	Worum geht es hier eigentlich?	йдеться про
+gelten als + Nom	Der neue Dozent gilt als hervorragender Pädagoge.	вважатися за, мати репутацію
+geraten in + Akk	Der junge Mann gerät laufend in große Schwierigkeiten.	потрапляти в (неприємності/ситуацію)
+s. gewöhnen an + Akk	Ich kann mich nicht an das kalte Wetter gewöhnen.	звикати до
+glauben an + Akk	Glauben Sie an die Unsterblichkeit?	вірити в
+jdm gratulieren zu + Dat	Niemand hat ihm zu seinem Geburtstag gratuliert.	вітати когось із
+handeln mit + Dat	Die Firma handelt mit elektronischen Bauteilen.	торгувати чимось
+handeln von + Dat	Wovon handelt der neue Film von Stefan Spielberg?	розповідати про, бути про (фільм/книга)
+s. handeln um + Akk	Es handelt sich um ihre Tochter.	йдеться про (стосується)
+jdm helfen bei + Dat	Mama, kannst du mir bei den Hausaufgaben helfen?	допомагати комусь із
+hoffen auf + Akk	Seit Wochen hoffen die Bauern auf besseres Wetter.	сподіватися на
+s. informieren über + Akk	Zuerst solltet ihr euch über euer Urlaubsland informieren.	інформуватися, дізнаватися про
+s. interessieren für + Akk	Unsere Tochter interessiert sich neuerdings für Motorräder.	цікавитися чимось
+kämpfen für + Akk	Die Opposition will für mehr soziale Gerechtigkeit kämpfen.	боротися за
+kämpfen gegen + Akk	Greenpeace kämpft gegen die Umweltzerstörung.	боротися проти
+kämpfen um + Akk	Ich liebe sie. Ich werde wie ein Löwe um sie kämpfen.	боротися за (здобути/вберегти)
+s. kümmern um + Akk	Die Kinder müssen sich um ihre kranke Mutter kümmern.	піклуватися про
+lachen über + Akk	Warum lacht ihr über den alten kranken Bettler?	сміятися з
+leben von + Dat	Er arbeitet nie. Lebt er vom Geld seiner Frau?	жити за рахунок, з чогось
+leiden an + Dat	Unsere Nachbarin leidet an einer schweren Krankheit.	страждати на (хворобу)
+leiden unter + Dat	Sabine hat sehr unter ihrem strengen Vater gelitten.	страждати від (когось/обставин)
+nach|denken über + Akk	Ich muss über deinen Vorschlag zuerst einmal nachdenken.	роздумувати про/над
+passen zu + Dat	Dein neues Kleid passt aber nicht zu deiner roten Frisur.	пасувати, підходити до
+protestieren gegen + Akk	Die Arbeiter protestieren lautstark gegen die geplante Lohnkürzung.	протестувати проти
+rechnen mit + Dat	Im Frühling muss man täglich mit Regengüssen rechnen.	розраховувати на, очікувати
+riechen nach + Dat	Wonach riecht es hier eigentlich? Etwa nach Gas?	пахнути чимось
+schießen auf + Akk	Die Soldaten schießen auf alles, was sich bewegt.	стріляти в
+schimpfen mit + Dat	Edmund, schimpf doch nicht immer mit deinem Sohn!	сварити когось, лаяти
+schmecken nach + Dat	Warum schmeckt der Kuchen eigentlich nach Seife?	мати смак чогось
+etw schreiben an + Akk	Tatjana hat an Thomas einen Liebesbrief geschrieben.	писати (комусь)
+s. sehnen nach + Dat	Wie sehne ich mich nach meiner Familie.	сумувати, тужити за
+sorgen für + Akk	Niemand sorgt für die altersschwache Großmutter.	піклуватися про, забезпечувати
+s. sorgen um + Akk	Die Eltern sorgen sich um ihre erst 14-jährige Tochter.	хвилюватися, турбуватися про
+spielen mit + Dat	Der große Bruder will nicht mit seiner kleineren Schwester spielen.	гратися з
+spielen um + Akk	Man sollte beim Pokern nicht um Haus und Hof spielen.	грати на (ставку)
+sprechen mit + Dat	Hast du endlich mit deinem Vorgesetzten gesprochen?	розмовляти з
+sprechen über + Akk	Worüber will denn unser Klassenlehrer mit uns sprechen?	говорити про
+sprechen von + Dat	Von wem sprichst du eigentlich?	говорити про (згадувати)
+sterben an + Dat	Unsere Nachbarin ist vor kurzem an Brustkrebs gestorben.	помирати від (хвороби)
+stimmen für + Akk	Für wen wirst du stimmen?	голосувати за
+stimmen gegen + Akk	Auf jeden Fall stimme ich gegen die jetzige Koalition.	голосувати проти
+s. streiten mit + Dat	Warum müsst ihr euch immer mit den Nachbarskindern streiten?	сваритися з
+(s.) streiten um + Akk	Politiker streiten (sich) oft um die Haushaltsausgaben.	сперечатися через/за
+suchen nach + Dat	Wonach suchst du in meinem Schreibtisch?	шукати щось
+teil|nehmen an + Dat	Der Schüler möchte nicht mehr am Religionsunterricht teilnehmen.	брати участь у
+telefonieren mit + Dat	Mit wem hast du die ganze Zeit telefoniert?	розмовляти телефоном із
+träumen von + Dat	Die Familie träumt von einem eigenen Haus im Grünen.	мріяти про
+jdn überreden zu + Dat	Lass dich doch zum Ausflug überreden.	вмовляти когось на
+jdn überzeugen von + Dat	Konntest du deinen Mann von der Reise überzeugen?	переконувати когось у
+s. verabreden mit + Dat	Mit ihr möchte ich mich gerne mal verabreden.	домовлятися про зустріч із
+verfügen über + Akk	Der Multimillionär verfügt über ein geschätztes Vermögen von 500 Millionen Euro.	мати у розпорядженні, володіти
+etw verlangen von + Dat	Deine Frau verlangt sehr viel von dir.	вимагати чогось від
+s. verlassen auf + Akk	Auf dich kann man sich wenigstens verlassen.	покладатися на
+sich verlieben in + Akk	Dein Sohn hat sich in meine Tochter verliebt.	закохуватися в
+verstoßen gegen + Akk	Der Autofahrer hat gegen die Verkehrsregeln verstoßen.	порушувати (правила/закон)
+s. vertragen mit + Dat	Unsere Kinder vertragen sich prima mit ihren Neffen.	ладнати, добре уживатися з
+s. vor|bereiten auf + Akk	Die Studenten müssen sich auf eine schwere Prüfung vorbereiten.	готуватися до
+wählen zu + Dat	Karl-Heinz wurde gestern zum Klassensprecher gewählt.	обирати (кимсь / на посаду)
+jdn warnen vor + Dat	Niemand hat ihn vor den großen Gefahren gewarnt.	попереджати, застерігати когось від
+warten auf + Akk	Immer muss man auf dich warten.	чекати на
+s. wehren gegen + Akk	Man muss sich gegen Missbrauch wehren.	захищатися, боронитися проти
+wetten um + Akk	Warum musst du immer um so viel Geld wetten?	битися об заклад на
+s. wundern über + Akk	Darüber kann man sich nur wundern.	дивуватися з
+zu|gehen auf + Akk	Der Junge kann schlecht auf fremde Kinder zugehen.	підходити, йти на контакт із
+zweifeln an + Dat	Niemand zweifelt an der Demokratie.	сумніватися в

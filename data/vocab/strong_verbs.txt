@@ -1,0 +1,155 @@
+# Unregelmäßige Verben (Сильні та неправильні дієслова — 153 форми)
+# Формат: Infinitiv | Präsens (er/es) | Präteritum | Perfekt | Переклад (укр.)
+abfahren	er fährt ab	fuhr ab	ist abgefahren	від'їжджати, вирушати
+abgeben	er gibt ab	gab ab	hat abgegeben	здавати, віддавати
+abschließen	er schließt ab	schloss ab	hat abgeschlossen	замикати; завершувати
+anbieten	er bietet an	bot an	hat angeboten	пропонувати
+anerkennen	er erkennt an	erkannte an	hat anerkannt	визнавати
+anfangen	er fängt an	fing an	hat angefangen	починати
+angeben	er gibt an	gab an	hat angegeben	вказувати, зазначати; хвалитися
+ankommen	er kommt an	kam an	ist angekommen	прибувати, приїжджати
+annehmen	er nimmt an	nahm an	hat angenommen	приймати; припускати
+anrufen	er ruft an	rief an	hat angerufen	телефонувати
+ansehen	er sieht an	sah an	hat angesehen	дивитися на, оглядати
+ansprechen	er spricht an	sprach an	hat angesprochen	звертатися до; заговорювати
+anziehen	er zieht an	zog an	hat angezogen	одягати; притягувати
+auffallen	er fällt auf	fiel auf	ist aufgefallen	впадати в очі, виділятися
+aufschreiben	er schreibt auf	schrieb auf	hat aufgeschrieben	записувати
+aufstehen	er steht auf	stand auf	ist aufgestanden	вставати
+ausgeben	er gibt aus	gab aus	hat ausgegeben	витрачати (гроші)
+ausgehen	er geht aus	ging aus	ist ausgegangen	виходити (гуляти); згасати
+ausleihen	er leiht aus	lieh aus	hat ausgeliehen	позичати (брати/давати напрокат)
+aussehen	er sieht aus	sah aus	hat ausgesehen	виглядати
+aussprechen	er spricht aus	sprach aus	hat ausgesprochen	вимовляти; висловлювати
+aussteigen	er steigt aus	stieg aus	ist ausgestiegen	виходити (з транспорту)
+ausziehen (Kleidung)	er zieht aus	zog aus	hat ausgezogen	знімати (одяг), роздягатися
+ausziehen (aus der Wohnung)	er zieht aus	zog aus	ist ausgezogen	виїжджати (з квартири)
+backen	er backt/bäckt	backte/buk	hat gebacken	пекти
+beginnen	er beginnt	begann	hat begonnen	починати(ся)
+bekommen	er bekommt	bekam	hat bekommen	отримувати
+beraten	er berät	beriet	hat beraten	радити, консультувати
+besprechen	er bespricht	besprach	hat besprochen	обговорювати
+bieten	er bietet	bot	hat geboten	пропонувати
+bitten	er bittet	bat	hat gebeten	просити
+bleiben	er bleibt	blieb	ist geblieben	залишатися
+braten	er brät	briet	hat gebraten	смажити
+bringen	er bringt	brachte	hat gebracht	приносити, привозити
+dabeihaben	er hat dabei	hatte dabei	hat dabeigehabt	мати при собі
+dabei sein	er ist dabei	war dabei	ist dabeigewesen	бути присутнім; брати участь
+denken	er denkt	dachte	hat gedacht	думати
+dürfen	er darf	durfte	hat gedurft/dürfen	мати дозвіл, могти
+einladen	er lädt ein	lud ein	hat eingeladen	запрошувати; завантажувати
+einnehmen	er nimmt ein	nahm ein	hat eingenommen	приймати (ліки); заробляти
+einsteigen	er steigt ein	stieg ein	ist eingestiegen	сідати (в транспорт)
+eintragen	er trägt ein	trug ein	hat eingetragen	вписувати, вносити (у список)
+eintreffen	er trifft ein	traf ein	ist eingetroffen	прибувати, надходити
+empfehlen	er empfiehlt	empfahl	hat empfohlen	рекомендувати, радити
+entscheiden	er entscheidet	entschied	hat entschieden	вирішувати
+erfinden	er erfindet	erfand	hat erfunden	винаходити, вигадувати
+erhalten	er erhält	erhielt	hat erhalten	отримувати; зберігати
+essen	er isst	aß	hat gegessen	їсти
+fahren	er fährt	fuhr	ist gefahren	їхати, їздити
+fernsehen	er sieht fern	sah fern	hat ferngesehen	дивитися телевізор
+finden	er findet	fand	hat gefunden	знаходити; вважати
+fliegen	er fliegt	flog	ist geflogen	летіти, літати
+fließen	er fließt	floss	ist geflossen	текти
+fressen	er frisst	fraß	hat gefressen	їсти (про тварин), жерти
+geben	er gibt	gab	hat gegeben	давати
+gefallen	es gefällt	gefiel	hat gefallen	подобатися
+gehen	er geht	ging	ist gegangen	іти, ходити
+gelten	er gilt	galt	hat gegolten	діяти, бути чинним; вважатися
+genießen	er genießt	genoss	hat genossen	насолоджуватися
+gewinnen	er gewinnt	gewann	hat gewonnen	вигравати, перемагати
+gießen	er gießt	goss	hat gegossen	лити, поливати
+haben	er hat	hatte	hat gehabt	мати
+halten	er hält	hielt	hat gehalten	тримати; зупинятися
+hängen	er hängt	hing	hat gehangen	висіти (DSüd, A, CH: ist gehangen)
+heißen	er heißt	hieß	hat geheißen	називатися, зватися; означати
+helfen	er hilft	half	hat geholfen	допомагати
+hinfahren	er fährt hin	fuhr hin	ist hingefahren	їхати туди
+hinkommen	er kommt hin	kam hin	ist hingekommen	приходити/потрапляти туди
+kennen	er kennt	kannte	hat gekannt	знати (бути знайомим)
+klingen	er klingt	klang	hat geklungen	звучати, дзвеніти
+kommen	er kommt	kam	ist gekommen	приходити, приїжджати
+können	er kann	konnte	hat gekonnt/können	могти, вміти
+lassen	er lässt	ließ	hat gelassen/lassen	залишати; дозволяти; змушувати
+laufen	er läuft	lief	ist gelaufen	бігти, ходити пішки
+leihen	er leiht	lieh	hat geliehen	позичати
+lesen	er liest	las	hat gelesen	читати
+liegen	er liegt	lag	hat gelegen	лежати (DSüd, A, CH: ist gelegen)
+losfahren	er fährt los	fuhr los	ist losgefahren	вирушати, від'їжджати
+losgehen	er geht los	ging los	ist losgegangen	вирушати; починатися
+lügen	er lügt	log	hat gelogen	брехати
+mitbringen	er bringt mit	brachte mit	hat mitgebracht	приносити із собою
+mitkommen	er kommt mit	kam mit	ist mitgekommen	іти/їхати разом (з кимось)
+mitnehmen	er nimmt mit	nahm mit	hat mitgenommen	брати із собою
+mögen	er mag	mochte	hat gemocht	любити, подобатися
+müssen	er muss	musste	hat gemusst/müssen	мусити, бути зобов'язаним
+nachschlagen	er schlägt nach	schlug nach	hat nachgeschlagen	дивитися/шукати (у словнику)
+nehmen	er nimmt	nahm	hat genommen	брати
+nennen	er nennt	nannte	hat genannt	називати
+raten	er rät	riet	hat geraten	радити; відгадувати
+recht haben	er hat recht	hatte recht	hat recht gehabt	мати рацію
+reiten	er reitet	ritt	ist geritten	їздити верхи
+riechen	er riecht	roch	hat gerochen	пахнути; нюхати
+rufen	er ruft	rief	hat gerufen	кликати, гукати
+scheinen	er scheint	schien	hat geschienen	світити; здаватися
+schlafen	er schläft	schlief	hat geschlafen	спати
+schließen	er schließt	schloss	hat geschlossen	зачиняти, закривати
+schneiden	er schneidet	schnitt	hat geschnitten	різати
+schreiben	er schreibt	schrieb	hat geschrieben	писати
+schreien	er schreit	schrie	hat geschrien	кричати
+schwimmen	er schwimmt	schwamm	ist geschwommen	плавати
+sehen	er sieht	sah	hat gesehen	бачити
+sein	er ist	war	ist gewesen	бути
+singen	er singt	sang	hat gesungen	співати
+sitzen	er sitzt	saß	hat gesessen	сидіти (DSüd, A, CH: ist gesessen)
+spazieren gehen	er geht spazieren	ging spazieren	ist spazieren gegangen	гуляти (пішки)
+sprechen	er spricht	sprach	hat gesprochen	говорити, розмовляти
+springen	er springt	sprang	ist gesprungen	стрибати
+stattfinden	es findet statt	fand statt	hat stattgefunden	відбуватися
+stehen bleiben	er bleibt stehen	blieb stehen	ist stehen geblieben	зупинятися (стоячи)
+stehen	er steht	stand	hat gestanden	стояти (DSüd, A, CH: ist gestanden)
+sterben	er stirbt	starb	ist gestorben	помирати
+streiten	er streitet	stritt	hat gestritten	сперечатися, сваритися
+teilnehmen	er nimmt teil	nahm teil	hat teilgenommen	брати участь
+tragen	er trägt	trug	hat getragen	носити, нести
+treffen	er trifft	traf	hat getroffen	зустрічати; влучати
+trinken	er trinkt	trank	hat getrunken	пити
+tun	er tut	tat	hat getan	робити
+übernehmen	er übernimmt	übernahm	hat übernommen	перебирати (на себе), переймати
+übrig bleiben	er bleibt übrig	blieb übrig	ist übrig geblieben	залишатися (зайвим/невикористаним)
+umsteigen	er steigt um	stieg um	ist umgestiegen	пересідати (на інший транспорт)
+umziehen	er zieht um	zog um	ist umgezogen	переїжджати (на інше житло)
+unterhalten	er unterhält	unterhielt	hat unterhalten	розважати; підтримувати (розмову)
+unternehmen	er unternimmt	unternahm	hat unternommen	робити, влаштовувати, здійснювати
+unterschreiben	er unterschreibt	unterschrieb	hat unterschrieben	підписувати
+unterstreichen	er unterstreicht	unterstrich	hat unterstrichen	підкреслювати
+verbinden	er verbindet	verband	hat verbunden	з'єднувати, пов'язувати
+vergessen	er vergisst	vergaß	hat vergessen	забувати
+vergleichen	er vergleicht	verglich	hat verglichen	порівнювати
+verlieren	er verliert	verlor	hat verloren	губити, втрачати; програвати
+verschieben	er verschiebt	verschob	hat verschoben	переносити, відкладати; зсувати
+versprechen	er verspricht	versprach	hat versprochen	обіцяти
+verstehen	er versteht	verstand	hat verstanden	розуміти
+vorkommen	er kommt vor	kam vor	ist vorgekommen	траплятися, зустрічатися
+vorlesen	er liest vor	las vor	hat vorgelesen	читати вголос
+vorschlagen	er schlägt vor	schlug vor	hat vorgeschlagen	пропонувати
+waschen	er wäscht	wusch	hat gewaschen	мити, прати
+wegbringen	er bringt weg	brachte weg	hat weggebracht	відносити, забирати геть
+wegfahren	er fährt weg	fuhr weg	ist weggefahren	від'їжджати
+weggehen	er geht weg	ging weg	ist weggegangen	іти геть
+wegwerfen	er wirft weg	warf weg	hat weggeworfen	викидати
+werden	er wird	wurde	ist geworden	ставати
+werfen	er wirft	warf	hat geworfen	кидати
+wiederkommen	er kommt wieder	kam wieder	ist wiedergekommen	повертатися (знову приходити)
+wiedersehen	er sieht wieder	sah wieder	hat wiedergesehen	знову бачити
+wissen	er weiß	wusste	hat gewusst	знати (факт/інформацію)
+wollen	er will	wollte	hat gewollt/wollen	хотіти
+ziehen	er zieht	zog	hat gezogen	тягнути; переїжджати
+zu sein	es ist zu	war zu	ist zu gewesen	бути зачиненим
+zurechtkommen	er kommt zurecht	kam zurecht	ist zurechtgekommen	справлятися, давати собі раду
+zurückfahren	er fährt zurück	fuhr zurück	ist zurückgefahren	їхати назад
+zurückgeben	er gibt zurück	gab zurück	hat zurückgegeben	повертати (віддавати назад)
+zurückgehen	er geht zurück	ging zurück	ist zurückgegangen	іти назад
+zurückkommen	er kommt zurück	kam zurück	ist zurückgekommen	повертатися (приходити назад)

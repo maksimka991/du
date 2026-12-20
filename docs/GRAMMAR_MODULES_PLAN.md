@@ -130,5 +130,12 @@
 4. **«Сюжетний ланцюжок дня»** (`aufwachen → sich duschen → sich abtrocknen → sich anziehen → sich beeilen`).
 5. **«Міні-діалоги з емоціями та зустрічами»** (`Worüber ärgerst du dich?`, `Wann treffen wir uns?`).
 
-### Розділ 10 *(на виріст B1)*: Заперечення (`nicht` vs `kein` + позиція `nicht`) та Ввічливість (`Konjunktiv II`)
+### Розділ 10. Особові, присвійні та зворотні займенники (`Personal-, Possessiv- und Reflexivpronomen`)
+1. **«Особові займенники (`Nom / Akk / Dat`)»** — `ich/mich/mir`, `du/dich/dir`, `er/ihn/ihm`, `sie/sie/ihr` після дієслів і прийменників (`an dich`, `an ihn`, `ihm gratulieren`, `mit ihr`).
+2. **«Присвійні займенники (`mein / dein / sein / ihr / unser`)»** — закінчення як у неозначеного артикля (`meinen Schlüssel`, `seine Hilfe`, `an seinem Aussehen`, `bei seiner Mutter`).
+3. **«Зворотні займенники (`mich / dich / sich / uns / euch`)»** — на основі списку `preposition_verbs.txt` (`sich erholen`, `sich einigen`, `sich informieren`, `sich beeilen`).
+4. **«Мікс у реченні»** — живі речення з PDF, де одночасно працюють 2–3 типи займенників (`Der Sohn hat sich bei ihr über seinen Vater beschwert`).
+5. **«Зворотний `mich/dich` (Akk) проти `mir/dir` (Dat)»** — контраст із додатком у Akkusativ (`Lass dir Zeit`, `Ich wasche mir die Hände`).
+
+### Розділ 11 *(на виріст B1)*: Заперечення (`nicht` vs `kein` + позиція `nicht`) та Ввічливість (`Konjunktiv II`)
 * Два компактні бонусні розділи для наступного етапу: коли ставити `kein` vs `nicht` і де саме місце `nicht` у реченні; ввічливі форми `könnten, hätten, wären, würden, sollten` у реальних діалогах.

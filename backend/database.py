@@ -27,6 +27,7 @@ GRAMMAR_MODULES_SEED = [
     ("wechsel", "7. Wechselpräpositionen (Wo? vs Wohin?)", "liegen/legen, stehen/stellen, in die vs in den, локації", "🧭", 7),
     ("prefixes", "8. Префікси дієслів (Trennbar / Untrennbar)", "auf-/zu-/an-/ausmachen, де ge- у Perfekt, злипання у підрядному", "🧩", 8),
     ("reflexive", "9. Зворотні дієслова (sich)", "mich/dich/sich/uns/euch, позиція sich, Akkusativ vs Dativ (mir)", "🪞", 9),
+    ("pronouns", "10. Особові, присвійні та зворотні займенники", "ich/mich/mir, mein/meinen/meinem, sich/mich/mir у контексті", "👥", 10),
 ]
 
 
@@ -237,17 +238,21 @@ def sync_master_vocabulary() -> dict[str, int]:
     with closing(get_connection()) as conn, conn:
         for path, source_name in vocab_sources:
             for item in load_default_vocab_file(path):
+                popup_str = json.dumps(item.get("popup", {}), ensure_ascii=False)
                 cur = conn.execute(
                     """
                     INSERT INTO words (
                         lemma, display_headword, spoken_lemma, translation,
                         pos, gender, plural, status, lesson_date, source_list,
-                        morphology_json, created_at
+                        morphology_json, popup_json, created_at
                     )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, 'backlog', ?, ?, ?, ?, ?)
                     ON CONFLICT(lemma) DO UPDATE SET
                         lesson_date = CASE WHEN words.lesson_date = '' THEN excluded.lesson_date ELSE words.lesson_date END,
-                        plural = CASE WHEN words.plural = '' THEN excluded.plural ELSE words.plural END
+                        plural = CASE WHEN words.plural = '' THEN excluded.plural ELSE words.plural END,
+                        morphology_json = CASE WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs') THEN excluded.morphology_json ELSE words.morphology_json END,
+                        popup_json = CASE WHEN words.popup_json = '{}' AND excluded.popup_json != '{}' THEN excluded.popup_json ELSE words.popup_json END,
+                        source_list = CASE WHEN excluded.source_list IN ('strong_verbs', 'preposition_verbs') THEN excluded.source_list ELSE words.source_list END
                     """,
                     (
                         item["lemma"],
@@ -260,6 +265,7 @@ def sync_master_vocabulary() -> dict[str, int]:
                         item["lesson_date"],
                         source_name,
                         json.dumps(item["morphology"], ensure_ascii=False),
+                        popup_str,
                         now,
                     ),
                 )
@@ -663,7 +669,7 @@ def get_dictionary_words(
     status: Optional[str] = None,
     module_slug: Optional[str] = None,
     search: Optional[str] = None,
-    limit: int = 500,
+    limit: int = 1000,
 ) -> Dict[str, Any]:
     init_db()
     with closing(get_connection()) as conn:

@@ -2,8 +2,8 @@ import random
 from pathlib import Path
 from typing import Optional
 
+from backend import tts_service
 from backend.database import get_all_cards
-from backend.tts_service import AUDIO_DIR
 
 # Валідний 24 мс кадр тиші у форматі Edge-TTS (MPEG-2 Layer III, 48 kbps, 24000 Hz, Mono, 144 байти)
 SILENT_MP3_FRAME_24MS = bytes.fromhex("fff364c4000000034800000000") + (b"\x55" * 131)
@@ -18,7 +18,7 @@ def _read_track(audio_url: str) -> bytes:
     if not audio_url:
         return b""
     filename = audio_url.rsplit("/", 1)[-1]
-    filepath: Path = AUDIO_DIR / filename
+    filepath: Path = tts_service.AUDIO_DIR / filename
     if not filepath.is_file():
         return b""
     return filepath.read_bytes()
