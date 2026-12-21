@@ -992,3 +992,32 @@ def update_card_status(
             )
     conn.close()
     return True
+
+
+def get_word_by_id(word_id: int) -> Optional[Dict[str, Any]]:
+    with closing(get_connection()) as conn:
+        row = conn.execute("SELECT * FROM words WHERE id = ?", (word_id,)).fetchone()
+    if not row:
+        return None
+    item = dict(row)
+    try:
+        item["morphology"] = json.loads(item.get("morphology_json") or "{}")
+    except json.JSONDecodeError:
+        item["morphology"] = {}
+    return item
+
+
+def get_all_vocab_lemma_tokens() -> set:
+    """Return lowercase single-word tokens from the user's vocabulary for Tatoeba i+1 scoring."""
+    with closing(get_connection()) as conn:
+        rows = conn.execute("SELECT spoken_lemma, lemma FROM words").fetchall()
+    tokens = set()
+    for r in rows:
+        for raw in (r["spoken_lemma"], r["lemma"]):
+            if not raw:
+                continue
+            for tok in re.findall(r"[A-Za-zÄÖÜäöüß]+", raw):
+                low = tok.lower()
+                if len(low) >= 4 and low not in {"sich", "eine", "einen", "einem", "einer", "nicht", "oder"}:
+                    tokens.add(low)
+    return tokens

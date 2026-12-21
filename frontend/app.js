@@ -5,6 +5,7 @@ const state = {
   uiTheme: localStorage.getItem("du_ui_theme") || "v2", // "v1" | "v2" | "v3"
   focusedCardIndex: 0,
   activeTab: "all",
+  selectedPackType: "all",
   selectedCategory: "all",
   searchQuery: "",
   showSatzklammer: true,
@@ -128,9 +129,10 @@ function bindUIEvents() {
       }
       state.activeTab = tab;
 
-      const studying = tab === "all" || tab === "word_list" || tab === "grammar_topic";
+      const studying = tab === "all";
       document.getElementById("study-view").classList.toggle("hidden", !studying);
       document.getElementById("study-controls").classList.toggle("hidden", !studying);
+      document.getElementById("ui-switcher")?.classList.toggle("hidden", !studying);
       document.getElementById("workbench-view")?.classList.toggle("hidden", tab !== "workbench");
       document.getElementById("grammar-labs-view")?.classList.toggle("hidden", tab !== "grammar_labs");
       document.getElementById("vocab-db-view")?.classList.toggle("hidden", tab !== "vocab_db");
@@ -157,7 +159,18 @@ function bindUIEvents() {
   });
   bindReviewEvents();
 
-  // Фільтр категорії та пошук
+  // Фільтр типу (Усі / Словник / Підтеми), категорії та пошук
+  const packTypeSelect = document.getElementById("pack-type-select");
+  if (packTypeSelect) {
+    packTypeSelect.addEventListener("change", () => {
+      state.selectedPackType = packTypeSelect.value;
+      state.selectedCategory = "all";
+      categorySelect.value = "all";
+      state.focusedCardIndex = 0;
+      loadCards();
+    });
+  }
+
   categorySelect.addEventListener("change", () => {
     state.selectedCategory = categorySelect.value;
     state.focusedCardIndex = 0;
@@ -282,8 +295,8 @@ function bindUIEvents() {
 // Завантаження карток з бекенду
 async function loadCards() {
   const params = new URLSearchParams();
-  if (state.activeTab === "word_list" || state.activeTab === "grammar_topic") {
-    params.set("pack_type", state.activeTab);
+  if (state.selectedPackType === "word_list" || state.selectedPackType === "grammar_topic") {
+    params.set("pack_type", state.selectedPackType);
   }
   if (state.selectedCategory && state.selectedCategory !== "all") {
     params.set("category", state.selectedCategory);

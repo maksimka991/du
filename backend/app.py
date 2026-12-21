@@ -12,6 +12,8 @@ from backend.database import (
     get_known_vocabulary,
     sample_vocab_for_prompt,
     get_dictionary_words,
+    get_word_by_id,
+    get_all_vocab_lemma_tokens,
     update_word_record,
     sync_master_vocabulary,
     add_live_phrase,
@@ -35,6 +37,7 @@ from backend.exercise_engine import (
     get_grammar_lab_detail,
 )
 from backend.mp3_exporter import build_mp3_lesson
+from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -168,6 +171,55 @@ def api_update_word(word_id: int, payload: WordStatusUpdate):
     return {"ok": True}
 
 
+@app.get("/api/tatoeba/status")
+def api_tatoeba_status():
+    return get_tatoeba_status()
+
+
+@app.get("/api/tatoeba/search")
+def api_tatoeba_search(
+    q: str = Query(""),
+    word_id: Optional[int] = Query(None),
+    max_level: str = Query("B1"),
+    limit: int = Query(12, ge=1, le=50),
+    uk_only: bool = Query(False),
+):
+    extra_forms: List[str] = []
+    preposition: Optional[str] = None
+    display_label = q.strip()
+
+    if word_id is not None:
+        w = get_word_by_id(word_id)
+        if not w:
+            raise HTTPException(status_code=404, detail="Слово не знайдено.")
+        q = w["spoken_lemma"] or w["lemma"]
+        display_label = w["display_headword"]
+        morph = w.get("morphology") or {}
+        for key in ("praesens_er", "praeteritum", "perfekt", "plural"):
+            if morph.get(key):
+                extra_forms.append(str(morph[key]))
+        if w.get("plural") and len(w["plural"]) >= 3 and not w["plural"].startswith("-"):
+            extra_forms.append(w["plural"])
+        if morph.get("preposition"):
+            preposition = str(morph["preposition"])
+
+    if not q.strip():
+        return {"ready": get_tatoeba_status()["ready"], "query": "", "results": [], "total_candidates": 0}
+
+    vocab_tokens = get_all_vocab_lemma_tokens()
+    res = search_tatoeba(
+        q,
+        max_level=max_level,
+        limit=limit,
+        uk_only=uk_only,
+        extra_forms=extra_forms,
+        preposition=preposition,
+        user_vocab_lemmas=vocab_tokens,
+    )
+    res["display_label"] = display_label or q
+    return res
+
+
 @app.post("/api/live-phrase")
 async def api_add_live_phrase(req: LivePhraseRequest):
     if not req.de.strip() or not req.uk.strip():
@@ -282,6 +334,27 @@ def api_build_prompt(req: PromptBuildRequest):
         else ""
     )
 
+    tatoeba_block = ""
+    if req.mode == "word_list" and get_tatoeba_status().get("ready"):
+        target_lines = [ln.strip() for ln in req.user_input.splitlines() if ln.strip()][:6]
+        tatoeba_hints: List[str] = []
+        vocab_tokens = get_all_vocab_lemma_tokens()
+        for ln in target_lines:
+            term = ln.split("\t")[0].split("—")[0].split(" - ")[0].strip()
+            if not term:
+                continue
+            found = search_tatoeba(term, max_level="B1", limit=2, user_vocab_lemmas=vocab_tokens)
+            for hit in found.get("results", [])[:2]:
+                tr = hit["uk"] or hit["en"]
+                tr_part = f" ({tr})" if tr else ""
+                tatoeba_hints.append(f"- [{term} · {hit['level']}] {hit['de']}{tr_part}")
+        if tatoeba_hints:
+            tatoeba_block = (
+                "\nОПОРНІ СТАНДАРТНІ ФРАЗИ З TATOEBA (≤ B1, реальне вживання — бери за орієнтир природності, не перевищуй рівень B1):\n"
+                + "\n".join(tatoeba_hints)
+                + "\n"
+            )
+
     mode_label = (
         "Список слів для вивчення у різних формах"
         if req.mode == "word_list"
@@ -297,7 +370,7 @@ def api_build_prompt(req: PromptBuildRequest):
 
 АКТИВНИЙ СЛОВНИК КОРИСТУВАЧА (Метод i+1 — обов'язково вплітай ці вже знайомі слова в речення разом із новими словами!):
 {known_words_str}
-{cross_block}
+{cross_block}{tatoeba_block}
 ПОКРОКОВИЙ ПЛАН ТА ВИМОГИ ДО ГЕНЕРАЦІЇ:
 1. Для кожного цільового слова створи окрему картку (`cards`) з 3 реченнями прогресивної складності:
    - `"просте"` (A1–A2): 4–7 слів, прямий або питальний порядок слів, базова форма (Nominativ або базовий Präsens).

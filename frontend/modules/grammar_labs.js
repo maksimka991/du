@@ -123,18 +123,42 @@ window.DuApp = window.DuApp || {};
 
       <div class="wb-choices-row" id="gl-choices"></div>
 
+      <div class="umlaut-bar" id="gl-umlaut-bar"></div>
+
       <div class="wb-input-inline-row">
         <input type="text" id="gl-manual-input" class="control-input" placeholder="Або впиши відповідь вручну і натисни Enter..." autocomplete="off" />
         <button type="button" class="btn-primary" id="gl-check-btn">Перевірити</button>
-        <button type="button" class="btn-secondary" id="gl-speak-btn">🔊 Озвучити речення</button>
+        <button type="button" class="btn-secondary" id="gl-show-btn">Показати відповідь</button>
       </div>
 
       <div id="gl-feedback" class="status-box hidden"></div>
     `;
 
     const choicesBox = stage.querySelector("#gl-choices");
+    const umlautBox = stage.querySelector("#gl-umlaut-bar");
     const manualInp = stage.querySelector("#gl-manual-input");
     const fb = stage.querySelector("#gl-feedback");
+
+    ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "umlaut-btn";
+      b.textContent = ch;
+      b.addEventListener("mousedown", (e) => e.preventDefault());
+      b.addEventListener("click", () => {
+        const start = manualInp.selectionStart ?? manualInp.value.length;
+        const end = manualInp.selectionEnd ?? manualInp.value.length;
+        manualInp.value = manualInp.value.slice(0, start) + ch + manualInp.value.slice(end);
+        manualInp.classList.remove("wb-input-ok", "wb-input-err");
+        manualInp.focus();
+        manualInp.setSelectionRange(start + 1, start + 1);
+      });
+      umlautBox.appendChild(b);
+    });
+
+    manualInp.addEventListener("input", () => {
+      manualInp.classList.remove("wb-input-ok", "wb-input-err");
+    });
 
     const buildFullSentence = () => {
       let cleanPrompt = item.prompt.includes("→") ? item.prompt.split("→").pop().trim() : item.prompt;
@@ -154,50 +178,83 @@ window.DuApp = window.DuApp || {};
       return cleanPrompt.replace(/___(\s*___)?/, item.answer);
     };
 
-    const evaluate = (givenVal) => {
-      const ok = norm(givenVal) === norm(item.answer);
-      fetch("/api/exercises/attempt", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          exercise_type: `grammar:${gl.activeSlug}:${sub.slug}`,
-          is_correct: ok,
-          module_slug: gl.activeSlug,
-          grammar_tag: sub.title,
-        }),
-      }).catch(() => {});
+    const evaluate = (givenVal, clickedChip = null, revealOnly = false) => {
+      const ok = !revealOnly && norm(givenVal) === norm(item.answer);
+      if (!revealOnly) {
+        fetch("/api/exercises/attempt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            exercise_type: `grammar:${gl.activeSlug}:${sub.slug}`,
+            is_correct: ok,
+            module_slug: gl.activeSlug,
+            grammar_tag: sub.title,
+          }),
+        }).catch(() => {});
+      }
+
+      manualInp.classList.toggle("wb-input-ok", ok || revealOnly);
+      manualInp.classList.toggle("wb-input-err", !ok && !revealOnly);
+
+      if (clickedChip && !ok && !revealOnly) {
+        clickedChip.classList.add("wb-input-err");
+      }
+
+      fb.classList.remove("hidden");
+      fb.className = `status-box ${ok || revealOnly ? "" : "error"}`;
+
+      if (!ok && !revealOnly) {
+        fb.innerHTML = `<div><strong>❌ Не зовсім — спробуй інший варіант або натисни «Показати відповідь».</strong></div>`;
+        return;
+      }
+
+      manualInp.value = item.answer;
+      choicesBox.querySelectorAll(".wb-choice-chip").forEach((b) => {
+        b.disabled = true;
+        if (norm(b.textContent) === norm(item.answer)) {
+          b.classList.remove("wb-input-err");
+          b.classList.add("wb-input-ok");
+        }
+      });
 
       const spokenFull = buildFullSentence();
-      fb.classList.remove("hidden");
-      fb.className = `status-box ${ok ? "" : "error"}`;
       fb.innerHTML = `
-        <div><strong>${ok ? "✅ Правильно!" : `❌ Правильна відповідь: ${esc(item.answer)}`}</strong></div>
-        <div style="margin-top:4px; font-size:16px;">🇩🇪 <strong>${esc(spokenFull)}</strong></div>
+        <div><strong>${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
+        <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="audio-chip" id="gl-speak-ans" title="Озвучити речення">🔊</button>
+          <strong>${esc(spokenFull)}</strong>
+        </div>
         <div style="margin-top:4px;">💡 ${esc(item.note)}</div>
       `;
-      if (ok) {
+      fb.querySelector("#gl-speak-ans").addEventListener("click", () => {
+        window.DuApp.playSingleTTS(spokenFull, "de", false, false);
+      });
+      if (ok && window.DuApp.isAutoSpeakEnabled?.()) {
         window.DuApp.playSingleTTS(spokenFull, "de", false, false);
       }
     };
 
-    (item.choices || []).forEach((ch) => {
+    const rawChoices = item.choices || [];
+    const shuffled = window.DuApp.deterministicShuffle
+      ? window.DuApp.deterministicShuffle(rawChoices, `${gl.activeSlug}:${sub.slug}:${idx}`)
+      : rawChoices;
+
+    shuffled.forEach((ch) => {
       const chip = document.createElement("button");
       chip.type = "button";
       chip.className = "wb-choice-chip";
       chip.textContent = ch;
       chip.addEventListener("click", () => {
         manualInp.value = ch;
-        evaluate(ch);
+        evaluate(ch, chip, false);
       });
       choicesBox.appendChild(chip);
     });
 
-    stage.querySelector("#gl-check-btn").addEventListener("click", () => evaluate(manualInp.value));
+    stage.querySelector("#gl-check-btn").addEventListener("click", () => evaluate(manualInp.value, null, false));
+    stage.querySelector("#gl-show-btn").addEventListener("click", () => evaluate("", null, true));
     manualInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") evaluate(manualInp.value);
-    });
-    stage.querySelector("#gl-speak-btn").addEventListener("click", () => {
-      window.DuApp.playSingleTTS(buildFullSentence(), "de", false, false);
+      if (e.key === "Enter") evaluate(manualInp.value, null, false);
     });
     stage.querySelector("#gl-prev").addEventListener("click", () => {
       gl.activeItemIdx = (idx - 1 + items.length) % items.length;

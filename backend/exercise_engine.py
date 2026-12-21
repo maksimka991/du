@@ -16,6 +16,219 @@ from backend.grammar_catalog import (
     STORY_PACKS,
 )
 
+# 14. Синоніми та відтінки значення (≤ B1, лексика зі словника + типові кластери)
+SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
+    {
+        "id": "syn_1",
+        "cluster_title": "Річ / Предмет / Об'єкт",
+        "level": "B1",
+        "prompt_de": "Bitte lassen Sie keinen [ ___ ] im Zug liegen!",
+        "full_de": "Bitte lassen Sie keinen Gegenstand im Zug liegen!",
+        "uk": "Будь ласка, не залишайте жодного предмета в потязі!",
+        "context_hint": "Офіційне оголошення у транспорті: мається на увазі конкретна фізична річ.",
+        "options": ["Gegenstand", "Objekt", "Ding", "Sache"],
+        "answer": "Gegenstand",
+        "explanation": "У нейтральних/офіційних оголошеннях про загублені фізичні речі завжди вживають «der Gegenstand».",
+        "nuances": [
+            {"word": "der Gegenstand", "note": "конкретний фізичний предмет (нейтрально / офіційно, напр. загублена річ)"},
+            {"word": "das Ding", "note": "штука, річ (розмовне, коли не знаєш або не хочеш називати точно)"},
+            {"word": "die Sache", "note": "річ або справа; у множині «meine Sachen» = мої особисті речі"},
+            {"word": "das Objekt", "note": "об'єкт (нерухомість, музейний експонат, об'єкт дослідження)"},
+        ],
+    },
+    {
+        "id": "syn_2",
+        "cluster_title": "Річ / Предмет / Об'єкт",
+        "level": "A2",
+        "prompt_de": "Ich muss heute noch meine [ ___ ] für den Urlaub packen.",
+        "full_de": "Ich muss heute noch meine Sachen für den Urlaub packen.",
+        "uk": "Мені сьогодні ще треба спакувати свої речі у відпустку.",
+        "context_hint": "Повсякденна мова: особисті речі, одяг у валізу.",
+        "options": ["Sachen", "Objekte", "Gegenstände", "Dinge"],
+        "answer": "Sachen",
+        "explanation": "«meine Sachen» — найприродніше німецьке слово для особистих речей/пожитків.",
+        "nuances": [
+            {"word": "die Sachen (Pl.)", "note": "особисті речі, одяг, пожитки (Sachen packen / aufräumen)"},
+            {"word": "die Dinge (Pl.)", "note": "абстрактніші «речі / обставини» (viele Dinge erledigen)"},
+            {"word": "die Gegenstände", "note": "конкретні предмети (звучить занадто офіційно для валізи)"},
+            {"word": "die Objekte", "note": "об'єкти нерухомості / науки / мистецтва"},
+        ],
+    },
+    {
+        "id": "syn_3",
+        "cluster_title": "Річ / Предмет / Об'єкт",
+        "level": "B1",
+        "prompt_de": "Die Maklerin zeigt uns heute ein interessantes [ ___ ] im Zentrum.",
+        "full_de": "Die Maklerin zeigt uns heute ein interessantes Objekt im Zentrum.",
+        "uk": "Рієлторка покаже нам сьогодні цікавий об'єкт (нерухомості) в центрі.",
+        "context_hint": "Нерухомість, бізнес або огляд конкретного об'єкта.",
+        "options": ["Objekt", "Ding", "Sache", "Gegenstand"],
+        "answer": "Objekt",
+        "explanation": "У сфері нерухомості, науки та мистецтва вживають саме «das Objekt».",
+        "nuances": [
+            {"word": "das Objekt", "note": "об'єкт нерухомості, дослідження, спостереження"},
+            {"word": "der Gegenstand", "note": "фізичний предмет, який можна взяти в руки"},
+            {"word": "das Ding", "note": "розмовна «штуковина»"},
+            {"word": "die Sache", "note": "справа або повсякденна річ"},
+        ],
+    },
+    {
+        "id": "syn_4",
+        "cluster_title": "Дешевий vs Вигідний",
+        "level": "A2",
+        "prompt_de": "Das Hotel ist sehr gemütlich und trotzdem wirklich [ ___ ].",
+        "full_de": "Das Hotel ist sehr gemütlich und trotzdem wirklich günstig.",
+        "uk": "Готель дуже затишний і водночас справді вигідний за ціною.",
+        "context_hint": "Позитивна оцінка: хороша якість за розумні гроші.",
+        "options": ["günstig", "billig", "teuer"],
+        "answer": "günstig",
+        "explanation": "«günstig» завжди має позитивний відтінок (вигідно, хороша ціна/якість), а «billig» часто натякає на «дешевку».",
+        "nuances": [
+            {"word": "günstig", "note": "вигідний за ціною, доступний (позитивний відтінок)"},
+            {"word": "billig", "note": "просто дешевий; часто з відтінком «низької якості»"},
+            {"word": "teuer", "note": "дорогий (антонім)"},
+        ],
+    },
+    {
+        "id": "syn_5",
+        "cluster_title": "Важкий vs Складний",
+        "level": "A2",
+        "prompt_de": "Mein Koffer ist so [ ___ ], ich kann ihn kaum tragen!",
+        "full_de": "Mein Koffer ist so schwer, ich kann ihn kaum tragen!",
+        "uk": "Моя валіза така важка, я ледь можу її нести!",
+        "context_hint": "Йдеться про фізичну вагу предмета.",
+        "options": ["schwer", "schwierig", "stark"],
+        "answer": "schwer",
+        "explanation": "Для фізичної ваги підходить тільки «schwer»! А «schwierig» — це лише «складний для розуміння/виконання».",
+        "nuances": [
+            {"word": "schwer", "note": "важкий фізично (валіза) І також «тяжкий/складний» (іспит)"},
+            {"word": "schwierig", "note": "тільки інтелектуально складний / непростий (завдання, ситуація, питання)"},
+            {"word": "stark", "note": "сильний (вітер, людина, кава)"},
+        ],
+    },
+    {
+        "id": "syn_6",
+        "cluster_title": "Дивитися / Розглядати / Оглядати",
+        "level": "A2",
+        "prompt_de": "Im Urlaub möchten wir die alte Kirche und das Museum [ ___ ].",
+        "full_de": "Im Urlaub möchten wir die alte Kirche und das Museum besichtigen.",
+        "uk": "У відпустці ми хочемо оглянути стару церкву та музей.",
+        "context_hint": "Туризм: відвідування й огляд визначних пам'яток.",
+        "options": ["besichtigen", "gucken", "sehen", "fernsehen"],
+        "answer": "besichtigen",
+        "explanation": "Для пам'яток, музеїв, замків чи огляду квартири в німецькій є точне дієслово «besichtigen».",
+        "nuances": [
+            {"word": "besichtigen", "note": "оглядати пам'ятки, місто, музей або квартиру"},
+            {"word": "anschauen", "note": "уважно дивитися / розглядати (фільм, фото, вітрину)"},
+            {"word": "gucken", "note": "розмовне «глянути / подивитися» (Guck mal!)"},
+            {"word": "sehen", "note": "бачити взагалі (зором)"},
+        ],
+    },
+    {
+        "id": "syn_7",
+        "cluster_title": "Відпустка vs Канікули",
+        "level": "A2",
+        "prompt_de": "Im August nehmen meine Eltern zwei Wochen [ ___ ] und fahren ans Meer.",
+        "full_de": "Im August nehmen meine Eltern zwei Wochen Urlaub und fahren ans Meer.",
+        "uk": "У серпні мої батьки беруть два тижні відпустки й їдуть на море.",
+        "context_hint": "Дорослі беруть відпочинок на роботі.",
+        "options": ["Urlaub", "Ferien", "Freizeit"],
+        "answer": "Urlaub",
+        "explanation": "Дорослі на роботі беруть «Urlaub» (однина), а «die Ferien» (множина) — це канікули у школі чи університеті.",
+        "nuances": [
+            {"word": "der Urlaub", "note": "відпустка дорослих на роботі (Urlaub nehmen / machen)"},
+            {"word": "die Ferien (Pl.)", "note": "шкільні або студентські канікули (Sommerferien)"},
+            {"word": "die Freizeit", "note": "вільний час після роботи / у вихідні"},
+        ],
+    },
+    {
+        "id": "syn_8",
+        "cluster_title": "Сміття vs Відходи",
+        "level": "A2",
+        "prompt_de": "Kannst du bitte den [ ___ ] rausbringen? Der Eimer ist schon voll.",
+        "full_de": "Kannst du bitte den Müll rausbringen? Der Eimer ist schon voll.",
+        "uk": "Можеш, будь ласка, винести сміття? Відро вже повне.",
+        "context_hint": "Домашня побутова ситуація (сміттєве відро на кухні).",
+        "options": ["Müll", "Abfall", "Schmutz"],
+        "answer": "Müll",
+        "explanation": "У побуті вдома майже завжди кажуть «den Müll rausbringen» і «der Mülleimer».",
+        "nuances": [
+            {"word": "der Müll", "note": "побутове сміття вдома (Mülleimer, Müll trennen)"},
+            {"word": "der Abfall", "note": "відходи — більш офіційне/технічне слово (Bioabfall, Sondermüll)"},
+            {"word": "der Schmutz", "note": "бруд (на підлозі, одязі)"},
+        ],
+    },
+    {
+        "id": "syn_9",
+        "cluster_title": "Тихий vs Спокійний",
+        "level": "A2",
+        "prompt_de": "Sprich bitte etwas [ ___ ], das Baby schläft gerade!",
+        "full_de": "Sprich bitte etwas leiser, das Baby schläft gerade!",
+        "uk": "Говори, будь ласка, трохи тихіше, дитина зараз спить!",
+        "context_hint": "Йдеться саме про гучність голосу / звуку.",
+        "options": ["leiser", "ruhiger", "langsamer"],
+        "answer": "leiser",
+        "explanation": "Для гучності звуку чи голосу використовується «leise / leiser» (антонім до «laut»). «ruhig» — це «спокійний, без шуму й метушні».",
+        "nuances": [
+            {"word": "leise (leiser)", "note": "тихий за гучністю (голос, музика, телевізор)"},
+            {"word": "ruhig (ruhiger)", "note": "спокійний, без метушні (тиха вулиця, спокійна людина, Bleib ruhig!)"},
+            {"word": "langsam", "note": "повільний (темп, швидкість)"},
+        ],
+    },
+    {
+        "id": "syn_10",
+        "cluster_title": "Прокидатися vs Вставати",
+        "level": "A2",
+        "prompt_de": "Ich wache um 7 Uhr auf, aber ich [ ___ ] erst um 7:15 Uhr auf.",
+        "full_de": "Ich wache um 7 Uhr auf, aber ich stehe erst um 7:15 Uhr auf.",
+        "uk": "Я прокидаюся о 7-й, але встаю (з ліжка) лише о 7:15.",
+        "context_hint": "Фізично піднятися з ліжка після пробудження.",
+        "options": ["stehe", "wache", "bleibe"],
+        "answer": "stehe",
+        "explanation": "«aufwachen» = відкрити очі (прокинутися), а «aufstehen» = фізично встати з ліжка.",
+        "nuances": [
+            {"word": "aufwachen", "note": "прокинутися (перестати спати, відкрити очі)"},
+            {"word": "aufstehen", "note": "встати з ліжка / зі стільця"},
+            {"word": "liegen bleiben", "note": "залишитися лежати"},
+        ],
+    },
+    {
+        "id": "syn_11",
+        "cluster_title": "Говорити / Розповідати / Телефонувати",
+        "level": "A2",
+        "prompt_de": "Komm, setz dich! Du musst mir unbedingt [ ___ ], was passiert ist.",
+        "full_de": "Komm, setz dich! Du musst mir unbedingt erzählen, was passiert ist.",
+        "uk": "Заходь, сідай! Ти обов'язково маєш мені розповісти, що трапилося.",
+        "context_hint": "Переказати цілу історію або подію в деталях.",
+        "options": ["erzählen", "sprechen", "telefonieren", "fragen"],
+        "answer": "erzählen",
+        "explanation": "Коли йдеться про історію, новини чи переказ подій — вживаємо «erzählen» (+ Dativ: mir erzählen).",
+        "nuances": [
+            {"word": "erzählen", "note": "розповідати історію, подію, новини (jemandem etwas erzählen)"},
+            {"word": "sagen", "note": "сказати конкретну фразу / думку / правду"},
+            {"word": "sprechen", "note": "розмовляти (mit + Dat) або володіти мовою (Deutsch sprechen)"},
+            {"word": "telefonieren", "note": "розмовляти саме телефоном"},
+        ],
+    },
+    {
+        "id": "syn_12",
+        "cluster_title": "Негайно / Скоро / Пізніше",
+        "level": "A2",
+        "prompt_de": "Ich habe gerade keine Zeit, ich rufe dich [ ___ ] zurück.",
+        "full_de": "Ich habe gerade keine Zeit, ich rufe dich später zurück.",
+        "uk": "Я зараз не маю часу, передзвоню тобі пізніше.",
+        "context_hint": "Не зараз, а через деякий час по тому.",
+        "options": ["später", "sofort", "immer"],
+        "answer": "später",
+        "explanation": "«später» означає «пізніше», тоді як «sofort» — «негайно, цієї ж миті».",
+        "nuances": [
+            {"word": "sofort", "note": "негайно, прямо зараз, без затримки"},
+            {"word": "bald", "note": "незабаром, скоро (через кілька днів/тижнів або найближчим часом)"},
+            {"word": "später", "note": "пізніше (через годину, ввечері, потім)"},
+        ],
+    },
+]
+
 ARTICLE_AND_PRONOUN_FORMS = {
     "der", "die", "das", "den", "dem", "des",
     "ein", "eine", "einen", "einem", "einer", "eines",
@@ -192,8 +405,12 @@ def build_context_exercises(
                     "grammar_tag": tag,
                 })
 
-        # 3. Конструктор порядку слів (Satzklammer)
-        chunks = _build_smart_chunks(de)
+        # 3. Конструктор порядку слів (Satzklammer) — відділяємо фінальний знак (. ? !) від останнього слова
+        end_punct_match = re.search(r"([.?!]+)$", de.strip())
+        end_punct = end_punct_match.group(1) if end_punct_match else ""
+        de_no_end_punct = de.strip()[: -len(end_punct)].rstrip() if end_punct else de.strip()
+
+        chunks = _build_smart_chunks(de_no_end_punct)
         if len(chunks) >= 3:
             order_full.append({
                 "id": f"ord_{sent['id']}",
@@ -201,6 +418,7 @@ def build_context_exercises(
                 "headword": card["headword"],
                 "level": sent["level"],
                 "chunks": chunks,
+                "end_punct": end_punct,
                 "full_de": de,
                 "uk": uk,
                 "audio_de_normal": sent.get("audio_de_normal", ""),
@@ -209,8 +427,8 @@ def build_context_exercises(
             })
 
         # 4. Конструктор: Хвіст після сполучника (для складних речень із комою)
-        if "," in de:
-            left, right = de.split(",", 1)
+        if "," in de_no_end_punct:
+            left, right = de_no_end_punct.split(",", 1)
             right_clean = right.strip()
             right_chunks = _build_smart_chunks(right_clean)
             if len(right_chunks) >= 3 and (
@@ -233,6 +451,7 @@ def build_context_exercises(
                     "level": sent["level"],
                     "fixed_prefix": prefix_text,
                     "tail_chunks": tail_chunks,
+                    "end_punct": end_punct,
                     "full_de": de,
                     "uk": uk,
                     "audio_de_normal": sent.get("audio_de_normal", ""),
@@ -373,6 +592,7 @@ def build_context_exercises(
             "context_remix": CONTEXT_REMIX_ITEMS,
             "minimal_pairs": MINIMAL_PAIRS_ITEMS,
             "story_pack": STORY_PACKS,
+            "synonyms_nuance": SYNONYM_NUANCE_ITEMS,
         },
     }
 

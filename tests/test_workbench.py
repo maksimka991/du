@@ -79,6 +79,7 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
             "cloze_grammar", "cloze_audio", "cloze_collocation", "triple_context",
             "order_full", "order_clause", "vanishing", "skeleton", "audio_zoom",
             "mini_dialogue", "context_remix", "minimal_pairs", "story_pack",
+            "synonyms_nuance",
         }
         self.assertEqual(set(ex.keys()), expected_keys)
         for key in expected_keys:

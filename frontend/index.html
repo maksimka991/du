@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
-  <link rel="stylesheet" href="/static/styles.css?v=8" />
+  <link rel="stylesheet" href="/static/styles.css?v=17" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -14,12 +14,12 @@
         <span class="brand-badge">DE</span>
         <div>
           <h1 class="brand-title">Deutsch im Kontext</h1>
-          <p class="brand-subtitle">Слова в реченнях · 13 контекстних вправ · 10 граматичних розділів</p>
+          <p class="brand-subtitle">Слова в реченнях · 14 контекстних вправ · 10 граматичних розділів</p>
         </div>
       </div>
 
-      <!-- Перемикач 3 варіантів інтерфейсу карток -->
-      <div class="ui-switcher" role="group" aria-label="Вибір дизайну інтерфейсу">
+      <!-- Перемикач 3 варіантів інтерфейсу карток (видимий лише на вкладці Картки) -->
+      <div class="ui-switcher" id="ui-switcher" role="group" aria-label="Вибір дизайну інтерфейсу">
         <span class="ui-switcher-label">Вигляд:</span>
         <button class="ui-switch-btn" data-theme="v1" title="Двоколонкова сітка карток">
           1 · Сітка
@@ -36,14 +36,8 @@
         <button class="tab-btn active" data-tab="all" id="tab-all">
           📇 Картки <span class="tab-count" id="count-all">0</span>
         </button>
-        <button class="tab-btn" data-tab="word_list" id="tab-words">
-          🗂 Словник
-        </button>
-        <button class="tab-btn" data-tab="grammar_topic" id="tab-grammar">
-          ⚡ Підтеми
-        </button>
         <button class="tab-btn tab-btn-highlight" data-tab="workbench" id="tab-workbench">
-          🏋️ Вправи (13)
+          🏋️ Вправи (14)
         </button>
         <button class="tab-btn tab-btn-highlight" data-tab="grammar_labs" id="tab-grammar-labs">
           📚 Граматика (10×5)
@@ -64,6 +58,15 @@
   <!-- Панель фільтрів і налаштувань відображення карток -->
   <section class="controls-bar" id="study-controls">
     <div class="controls-inner">
+      <div class="filter-group">
+        <label for="pack-type-select" class="control-label">Тип:</label>
+        <select id="pack-type-select" class="control-select">
+          <option value="all">Усі картки</option>
+          <option value="word_list">🗂 Словник</option>
+          <option value="grammar_topic">⚡ Підтеми</option>
+        </select>
+      </div>
+
       <div class="filter-group">
         <label for="category-select" class="control-label">Тема:</label>
         <select id="category-select" class="control-select">
@@ -138,6 +141,10 @@
             <input type="checkbox" id="wb-ladder-check" />
             <span>🪜 Режим «Драбинка» (3 рівні слова підряд)</span>
           </label>
+          <label class="toggle-pill" title="Якщо увімкнено, правильна відповідь озвучуватиметься автоматично">
+            <input type="checkbox" id="wb-autospeak-check" />
+            <span>🔊 Автоозвучка після відповіді</span>
+          </label>
         </div>
       </div>
 
@@ -154,6 +161,12 @@
         <div>
           <h2>📚 Окремі граматичні розділи (10 тем × 5 вправ)</h2>
           <p class="panel-hint">Спеціалізовані тренажери на кожну болючу тему німецької граматики, побудовані на лексиці з твого словника.</p>
+        </div>
+        <div class="wb-global-controls">
+          <label class="toggle-pill" title="Якщо увімкнено, правильна відповідь озвучуватиметься автоматично">
+            <input type="checkbox" id="gl-autospeak-check" />
+            <span>🔊 Автоозвучка після відповіді</span>
+          </label>
         </div>
       </div>
 
@@ -181,6 +194,7 @@
     <section id="vocab-db-view" class="workbench-section hidden">
       <div class="subtabs-strip" id="vdb-top-subtabs">
         <button class="subtab-pill active" data-vdb-tab="dict">📖 Головний словник (<span id="vdb-total-count">0</span>)</button>
+        <button class="subtab-pill" data-vdb-tab="tatoeba">💬 База фраз (Tatoeba ≤ B1)</button>
         <button class="subtab-pill" data-vdb-tab="live">⚡ Додати «Фразу з життя»</button>
         <button class="subtab-pill" data-vdb-tab="radar">🎯 Радар особистих граблів</button>
       </div>
@@ -219,6 +233,31 @@
           </div>
         </div>
         <div id="vdb-table-wrap" class="vdb-table-wrap"></div>
+      </div>
+
+      <!-- Підвкладка 4.1b: Офлайн-база стандартних фраз Tatoeba (FTS5, ≤ B1) -->
+      <div id="vdb-panel-tatoeba" class="builder-panel hidden">
+        <div class="tatoeba-header-row">
+          <div>
+            <div class="panel-step-badge" id="tatoeba-status-badge">⏳ Перевіряємо офлайн-базу Tatoeba...</div>
+            <h3>💬 Стандартні живі фрази (Tatoeba · Популярні ≤ B1)</h3>
+            <p class="panel-hint">Пошук найпопулярніших щоденних німецьких фраз за індексом перекладів. Натисни <strong>💬 Фрази</strong> біля будь-якого слова у словнику або шукай вручну.</p>
+          </div>
+        </div>
+        <div class="tatoeba-search-bar">
+          <input type="search" id="tatoeba-search-input" class="control-input" placeholder="Введи слово або вираз (напр. geben, warten auf, obwohl)..." />
+          <select id="tatoeba-level-select" class="control-select">
+            <option value="B1" selected>Рівень: до B1</option>
+            <option value="A2">Рівень: до A2</option>
+            <option value="A1">Рівень: лише A1</option>
+          </select>
+          <label class="toggle-pill">
+            <input type="checkbox" id="tatoeba-uk-only" />
+            <span>🇺🇦 Лише з укр. перекладом</span>
+          </label>
+          <button type="button" class="btn-primary" id="btn-tatoeba-search">🔍 Знайти фрази</button>
+        </div>
+        <div id="tatoeba-results" class="tatoeba-results-list"></div>
       </div>
 
       <!-- Підвкладка 4.2: Швидке захоплення «Фраза з життя» -->
@@ -365,7 +404,7 @@
           <div class="form-row checkbox-row">
             <label>
               <input type="checkbox" id="builder-include-vocab" checked />
-              Smart $i+1$ Sampler: додати пріоритетну вибірку слів із твого словника для перехресних речень
+              Smart i+1 Sampler: додати пріоритетну вибірку слів із твого словника для перехресних речень
             </label>
           </div>
 
@@ -485,10 +524,10 @@
   </footer>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=8"></script>
-  <script src="/static/modules/grammar_labs.js?v=8"></script>
-  <script src="/static/modules/vocab_radar.js?v=8"></script>
-  <script src="/static/modules/pip_and_export.js?v=8"></script>
-  <script src="/static/app.js?v=8"></script>
+  <script src="/static/modules/exercises_workbench.js?v=18"></script>
+  <script src="/static/modules/grammar_labs.js?v=17"></script>
+  <script src="/static/modules/vocab_radar.js?v=17"></script>
+  <script src="/static/modules/pip_and_export.js?v=17"></script>
+  <script src="/static/app.js?v=17"></script>
 </body>
 </html>

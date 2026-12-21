@@ -1878,6 +1878,210 @@ details[open] .complexity-arrow {
   z-index: 2;
 }
 
+.vdb-tatoeba-btn {
+  padding: 3px 8px;
+  font-size: 12px;
+  margin-left: 4px;
+}
+
+.tatoeba-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 12px 0 14px;
+}
+
+.tatoeba-search-bar .control-input {
+  flex: 1 1 260px;
+}
+
+.tatoeba-results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tatoeba-summary {
+  font-size: 13.5px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+}
+
+.tatoeba-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+
+.tatoeba-card-main {
+  flex: 1 1 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tatoeba-de-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tatoeba-de-text {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.tatoeba-uk {
+  font-size: 14px;
+  color: var(--text-main);
+}
+
+.tatoeba-en {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-style: italic;
+}
+
+.tatoeba-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.wb-testdrive-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.wb-td-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 700;
+}
+
+.wb-td-btn {
+  padding: 3px 9px;
+  font-size: 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-card);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.wb-td-btn.active-like {
+  background: rgba(45, 138, 86, 0.16);
+  border-color: #2d8a56;
+  font-weight: 700;
+}
+
+.wb-td-btn.active-meh {
+  background: rgba(217, 155, 38, 0.18);
+  border-color: #c98a1c;
+  font-weight: 700;
+}
+
+.wb-td-btn.active-drop {
+  background: rgba(201, 74, 74, 0.16);
+  border-color: #c94a4a;
+  font-weight: 700;
+}
+
+.wb-verdict-box {
+  margin: 10px 0 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--accent);
+  background: var(--accent-soft);
+}
+
+.wb-verdict-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.wb-verdict-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.wb-syn-cluster {
+  font-size: 13px;
+  color: var(--accent);
+}
+
+.wb-syn-hint {
+  font-size: 13px;
+  color: var(--text-secondary);
+  margin-top: 4px;
+}
+
+.wb-options-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.wb-opt-btn.wb-opt-correct {
+  background: rgba(45, 138, 86, 0.2);
+  border-color: #2d8a56;
+  font-weight: 800;
+}
+
+.wb-opt-btn.wb-opt-wrong {
+  background: rgba(201, 74, 74, 0.18);
+  border-color: #c94a4a;
+}
+
+.wb-nuance-table {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-card-header);
+}
+
+.wb-nuance-title {
+  font-weight: 800;
+  font-size: 13.5px;
+  margin-bottom: 6px;
+}
+
+.wb-input-ok {
+  border-color: #2d8a56 !important;
+  background: rgba(45, 138, 86, 0.12) !important;
+}
+
+.wb-input-err {
+  border-color: #c94a4a !important;
+  background: rgba(201, 74, 74, 0.12) !important;
+}
+
+/* Гарантований відступ знизу, щоб фіксований аудіо-плеєр не перекривав контент і Граматику */
+.main-container {
+  padding-bottom: 120px !important;
+}
+
 .hidden {
   display: none !important;
 }
