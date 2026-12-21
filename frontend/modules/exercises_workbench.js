@@ -201,7 +201,7 @@ window.DuApp = window.DuApp || {};
 
   window.DuApp.deterministicShuffle = deterministicShuffle;
 
-  function createUmlautBar(targetInput) {
+  function createUmlautBar(targetOrGetter) {
     const bar = document.createElement("div");
     bar.className = "umlaut-bar";
     ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
@@ -211,18 +211,43 @@ window.DuApp = window.DuApp || {};
       b.textContent = ch;
       b.addEventListener("mousedown", (e) => e.preventDefault());
       b.addEventListener("click", () => {
-        const start = targetInput.selectionStart ?? targetInput.value.length;
-        const end = targetInput.selectionEnd ?? targetInput.value.length;
-        targetInput.value =
-          targetInput.value.slice(0, start) + ch + targetInput.value.slice(end);
-        targetInput.classList.remove("wb-input-ok", "wb-input-err");
-        targetInput.focus();
-        targetInput.setSelectionRange(start + 1, start + 1);
+        const target = typeof targetOrGetter === "function" ? targetOrGetter() : targetOrGetter;
+        if (!target) return;
+        const start = target.selectionStart ?? target.value.length;
+        const end = target.selectionEnd ?? target.value.length;
+        target.value = target.value.slice(0, start) + ch + target.value.slice(end);
+        target.classList.remove("wb-input-ok", "wb-input-err");
+        target.focus();
+        target.setSelectionRange(start + 1, start + 1);
       });
       bar.appendChild(b);
     });
     return bar;
   }
+
+  function sizeBlankInput(inp, expectedText) {
+    const len = String(expectedText || "").trim().length;
+    if (len <= 5) inp.style.width = "8ch";
+    else if (len <= 10) inp.style.width = "12.5ch";
+    else if (len <= 16) inp.style.width = "17.5ch";
+    else inp.style.width = "23ch";
+  }
+
+  function focusInputSafely(inp) {
+    if (!inp) return;
+    setTimeout(() => {
+      if (!document.body.contains(inp)) return;
+      try {
+        inp.focus({ preventScroll: true });
+      } catch {
+        inp.focus();
+      }
+    }, 30);
+  }
+
+  window.DuApp.createUmlautBar = createUmlautBar;
+  window.DuApp.sizeBlankInput = sizeBlankInput;
+  window.DuApp.focusInputSafely = focusInputSafely;
 
   async function loadWorkbenchData() {
     const params = new URLSearchParams();
@@ -280,13 +305,15 @@ window.DuApp = window.DuApp || {};
   function currentIndex() {
     const items = currentItems();
     const idx = wb.idxByKey[wb.activeKey] || 0;
-    return items.length ? ((idx % items.length) + items.length) % items.length : 0;
+    return items.length ? Math.max(0, Math.min(idx, items.length - 1)) : 0;
   }
 
   function stepItem(delta) {
     const items = currentItems();
     if (!items.length) return;
-    wb.idxByKey[wb.activeKey] = (currentIndex() + delta + items.length) % items.length;
+    const nextIdx = Math.max(0, Math.min(currentIndex() + delta, items.length - 1));
+    if (nextIdx === currentIndex()) return;
+    wb.idxByKey[wb.activeKey] = nextIdx;
     wb.vanishingStep = 0;
     wb.zoomStep = 0;
     wb.orderPicked = [];
@@ -312,9 +339,9 @@ window.DuApp = window.DuApp || {};
       </div>
       <div class="wb-ex-nav">
         ${extraMetaHtml || ""}
-        <button type="button" class="btn-secondary btn-sm" id="wb-prev-item">← Попереднє</button>
+        <button type="button" class="btn-secondary btn-sm" id="wb-prev-item" ${idx <= 0 ? "disabled" : ""}>← Попереднє</button>
         <span class="wb-counter-pill">${idx + 1} / ${total}</span>
-        <button type="button" class="btn-secondary btn-sm" id="wb-next-item">Наступне →</button>
+        <button type="button" class="btn-secondary btn-sm" id="wb-next-item" ${idx >= total - 1 ? "disabled" : ""}>Наступне →</button>
       </div>
     `;
     stage.appendChild(head);
@@ -442,6 +469,7 @@ window.DuApp = window.DuApp || {};
     inp.className = "wb-inline-input";
     inp.placeholder = "...";
     inp.autocomplete = "off";
+    sizeBlankInput(inp, item.answer);
     inp.addEventListener("input", () => {
       inp.classList.remove("wb-input-ok", "wb-input-err");
     });
@@ -592,7 +620,7 @@ window.DuApp = window.DuApp || {};
       });
     }
     actions.querySelector("#wb-show-ans").addEventListener("click", () => check(true));
-    if (!hasChoices) setTimeout(() => inp.focus(), 30);
+    focusInputSafely(inp);
   }
 
   // 4. Вгадай слово за 3 контекстами
@@ -621,8 +649,8 @@ window.DuApp = window.DuApp || {};
     const actions = document.createElement("div");
     actions.className = "form-actions";
     actions.innerHTML = `
-      <button type="button" class="btn-primary" id="tc-check">Перевірити слово</button>
-      <button type="button" class="btn-secondary" id="tc-reveal">Відкрити слово і всі форми</button>
+      <button type="button" class="btn-primary" id="tc-check">Перевірити</button>
+      <button type="button" class="btn-secondary" id="tc-reveal">Показати відповідь</button>
     `;
     body.appendChild(actions);
 
@@ -639,7 +667,7 @@ window.DuApp = window.DuApp || {};
       fb.classList.remove("hidden");
       fb.className = `status-box ${ok || reveal ? "" : "error"}`;
       if (!ok && !reveal) {
-        fb.innerHTML = `<div><strong>❌ Поки не це слово — спробуй ще раз або натисни «Відкрити слово і всі форми».</strong></div>`;
+        fb.innerHTML = `<div><strong>❌ Поки не це слово — спробуй ще раз або натисни «Показати відповідь».</strong></div>`;
         return;
       }
       fb.innerHTML = `
@@ -663,6 +691,7 @@ window.DuApp = window.DuApp || {};
     actions.querySelector("#tc-check").addEventListener("click", () => verify(false));
     actions.querySelector("#tc-reveal").addEventListener("click", () => verify(true));
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") verify(false); });
+    focusInputSafely(inp);
   }
 
   // 5–6. Конструктор порядку слів (Satzklammer & Хвіст після сполучника)
@@ -744,9 +773,9 @@ window.DuApp = window.DuApp || {};
     const actions = document.createElement("div");
     actions.className = "form-actions";
     actions.innerHTML = `
-      <button type="button" class="btn-primary" id="ord-check">Перевірити порядок</button>
+      <button type="button" class="btn-primary" id="ord-check">Перевірити</button>
       <button type="button" class="btn-secondary" id="ord-reset">Скинути</button>
-      <button type="button" class="btn-secondary" id="ord-show">Показати еталон</button>
+      <button type="button" class="btn-secondary" id="ord-show">Показати відповідь</button>
     `;
     body.appendChild(actions);
 
@@ -784,7 +813,7 @@ window.DuApp = window.DuApp || {};
       fb.className = `status-box ${ok || reveal ? "" : "error"}`;
 
       if (!ok && !reveal) {
-        fb.innerHTML = `<div><strong>На своїх місцях: ${inPlace} із ${sourceChunks.length} блоків</strong> — перестав підсвічені червоним і перевір ще раз (або натисни «Показати еталон»).</div>`;
+        fb.innerHTML = `<div><strong>На своїх місцях: ${inPlace} із ${sourceChunks.length} блоків</strong> — перестав підсвічені червоним і перевір ще раз (або натисни «Показати відповідь»).</div>`;
         return;
       }
 
@@ -831,7 +860,7 @@ window.DuApp = window.DuApp || {};
       <div class="form-actions">
         <button type="button" class="btn-secondary" id="van-audio">🔊 Прослухати</button>
         <button type="button" class="btn-primary" id="van-next-step">
-          ${wb.vanishingStep < 3 ? "Далі: сховати більше слів →" : "👁 Перевірити себе (показати оригінал)"}
+          ${wb.vanishingStep < 3 ? "Далі: сховати більше слів →" : "👁 Перевірити"}
         </button>
       </div>
       <div id="van-reveal" class="status-box hidden">
@@ -1041,12 +1070,19 @@ window.DuApp = window.DuApp || {};
         inp.type = "text";
         inp.className = "wb-inline-input";
         inp.dataset.expected = item.answers[ansIdx++] || "";
+        sizeBlankInput(inp, inp.dataset.expected);
         inp.placeholder = "...";
         inp.autocomplete = "off";
         inp.addEventListener("focus", () => { lastFocusedInput = inp; });
         inp.addEventListener("click", () => { lastFocusedInput = inp; });
         inp.addEventListener("input", () => {
           inp.classList.remove("wb-input-ok", "wb-input-err");
+        });
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            verify(false);
+          }
         });
         inputs.push(inp);
         line.appendChild(inp);
@@ -1059,32 +1095,13 @@ window.DuApp = window.DuApp || {};
     body.appendChild(line);
     lastFocusedInput = inputs[0] || null;
     if (inputs.length) {
-      const bar = document.createElement("div");
-      bar.className = "umlaut-bar";
-      ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "umlaut-btn";
-        b.textContent = ch;
-        b.addEventListener("mousedown", (e) => e.preventDefault());
-        b.addEventListener("click", () => {
-          const target = lastFocusedInput || inputs[0];
-          const start = target.selectionStart ?? target.value.length;
-          const end = target.selectionEnd ?? target.value.length;
-          target.value = target.value.slice(0, start) + ch + target.value.slice(end);
-          target.classList.remove("wb-input-ok", "wb-input-err");
-          target.focus();
-          target.setSelectionRange(start + 1, start + 1);
-        });
-        bar.appendChild(b);
-      });
-      body.appendChild(bar);
+      body.appendChild(createUmlautBar(() => lastFocusedInput || inputs[0]));
     }
 
     const actions = document.createElement("div");
     actions.className = "form-actions";
     actions.innerHTML = `
-      <button type="button" class="btn-primary" id="rmx-check">Перевірити перебудову</button>
+      <button type="button" class="btn-primary" id="rmx-check">Перевірити</button>
       <button type="button" class="btn-secondary" id="rmx-show">Показати відповідь</button>
     `;
     body.appendChild(actions);
@@ -1132,6 +1149,7 @@ window.DuApp = window.DuApp || {};
     };
     actions.querySelector("#rmx-check").addEventListener("click", () => verify(false));
     actions.querySelector("#rmx-show").addEventListener("click", () => verify(true));
+    focusInputSafely(inputs[0]);
   }
 
   // 12. Речення-близнюки (Minimal Pairs)
@@ -1157,9 +1175,20 @@ window.DuApp = window.DuApp || {};
           inp.type = "text";
           inp.className = "wb-inline-input";
           inp.dataset.expected = sObj.answers[idx];
+          sizeBlankInput(inp, inp.dataset.expected);
           inp.placeholder = "...";
           inp.autocomplete = "off";
           inp.addEventListener("focus", () => { lastFocusedInput = inp; });
+          inp.addEventListener("click", () => { lastFocusedInput = inp; });
+          inp.addEventListener("input", () => {
+            inp.classList.remove("wb-input-ok", "wb-input-err");
+          });
+          inp.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              verify(false);
+            }
+          });
           bucket.push(inp);
           line.appendChild(inp);
         }
@@ -1182,31 +1211,14 @@ window.DuApp = window.DuApp || {};
     const allInputs = [...inputsA, ...inputsB];
     lastFocusedInput = allInputs[0] || null;
     if (allInputs.length) {
-      const bar = document.createElement("div");
-      bar.className = "umlaut-bar";
-      ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "umlaut-btn";
-        b.textContent = ch;
-        b.addEventListener("click", () => {
-          const target = lastFocusedInput || allInputs[0];
-          const start = target.selectionStart ?? target.value.length;
-          const end = target.selectionEnd ?? target.value.length;
-          target.value = target.value.slice(0, start) + ch + target.value.slice(end);
-          target.focus();
-          target.setSelectionRange(start + 1, start + 1);
-        });
-        bar.appendChild(b);
-      });
-      body.appendChild(bar);
+      body.appendChild(createUmlautBar(() => lastFocusedInput || allInputs[0]));
     }
 
     const actions = document.createElement("div");
     actions.className = "form-actions";
     actions.innerHTML = `
-      <button type="button" class="btn-primary" id="mp-check">Перевірити обидва речення</button>
-      <button type="button" class="btn-secondary" id="mp-show">Показати відповіді</button>
+      <button type="button" class="btn-primary" id="mp-check">Перевірити</button>
+      <button type="button" class="btn-secondary" id="mp-show">Показати відповідь</button>
     `;
     body.appendChild(actions);
 
@@ -1251,7 +1263,7 @@ window.DuApp = window.DuApp || {};
           <div><strong>Результат: ${correctCount} із ${allInputs.length} пропусків правильно.</strong></div>
           <div style="margin-top:6px;">${resA.html}</div>
           <div>${resB.html}</div>
-          <div style="margin-top:4px;">Спробуй виправити червоні поля ще раз або натисни «Показати відповіді».</div>
+          <div style="margin-top:4px;">Спробуй виправити червоні поля ще раз або натисни «Показати відповідь».</div>
         `;
         return;
       }
@@ -1277,6 +1289,7 @@ window.DuApp = window.DuApp || {};
     };
     actions.querySelector("#mp-check").addEventListener("click", () => verify(false));
     actions.querySelector("#mp-show").addEventListener("click", () => verify(true));
+    focusInputSafely(allInputs[0]);
   }
 
   // 13. Мікро-історії тижня (Story Pack)
@@ -1329,6 +1342,7 @@ window.DuApp = window.DuApp || {};
         inp.className = "wb-inline-input";
         inp.placeholder = "...";
         inp.dataset.expected = s.gap_word;
+        sizeBlankInput(inp, s.gap_word);
         inp.autocomplete = "off";
         inp.addEventListener("focus", () => { lastFocusedInput = inp; });
         inp.addEventListener("click", () => { lastFocusedInput = inp; });
@@ -1363,26 +1377,7 @@ window.DuApp = window.DuApp || {};
     } else {
       lastFocusedInput = inputs[0] || null;
       if (inputs.length) {
-        const bar = document.createElement("div");
-        bar.className = "umlaut-bar";
-        ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.className = "umlaut-btn";
-          b.textContent = ch;
-          b.addEventListener("mousedown", (e) => e.preventDefault());
-          b.addEventListener("click", () => {
-            const target = lastFocusedInput || inputs[0];
-            const start = target.selectionStart ?? target.value.length;
-            const end = target.selectionEnd ?? target.value.length;
-            target.value = target.value.slice(0, start) + ch + target.value.slice(end);
-            target.classList.remove("wb-input-ok", "wb-input-err");
-            target.focus();
-            target.setSelectionRange(start + 1, start + 1);
-          });
-          bar.appendChild(b);
-        });
-        body.appendChild(bar);
+        body.appendChild(createUmlautBar(() => lastFocusedInput || inputs[0]));
       }
 
       const actions = document.createElement("div");
@@ -1390,18 +1385,18 @@ window.DuApp = window.DuApp || {};
       const checkBtn = document.createElement("button");
       checkBtn.type = "button";
       checkBtn.className = "btn-primary";
-      checkBtn.textContent = "Перевірити всі пропуски в сюжеті";
+      checkBtn.textContent = "Перевірити";
       const showBtn = document.createElement("button");
       showBtn.type = "button";
       showBtn.className = "btn-secondary";
-      showBtn.textContent = "Показати відповіді";
+      showBtn.textContent = "Показати відповідь";
       actions.appendChild(checkBtn);
       actions.appendChild(showBtn);
 
       const fb = document.createElement("div");
       fb.className = "status-box hidden";
 
-      checkBtn.addEventListener("click", () => {
+      const checkStory = () => {
         let correct = 0;
         inputs.forEach((inp) => {
           const ok = norm(inp.value) === norm(inp.dataset.expected);
@@ -1415,8 +1410,19 @@ window.DuApp = window.DuApp || {};
         fb.textContent =
           correct === inputs.length
             ? `✅ Усі ${inputs.length} слів у сюжеті правильні!`
-            : `Результат: ${correct} із ${inputs.length} слів правильно. Виправ підсвічені червоним або натисни «Показати відповіді».`;
+            : `Результат: ${correct} із ${inputs.length} слів правильно. Виправ підсвічені червоним або натисни «Показати відповідь».`;
+      };
+
+      inputs.forEach((inp) => {
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            checkStory();
+          }
+        });
       });
+
+      checkBtn.addEventListener("click", checkStory);
 
       showBtn.addEventListener("click", () => {
         inputs.forEach((inp) => {
@@ -1431,6 +1437,7 @@ window.DuApp = window.DuApp || {};
 
       body.appendChild(actions);
       body.appendChild(fb);
+      focusInputSafely(inputs[0]);
     }
   }
 

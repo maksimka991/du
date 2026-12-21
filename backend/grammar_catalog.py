@@ -1450,7 +1450,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
     "reflexive": {
         "slug": "reflexive",
         "title": "9. Зворотні дієслова (Reflexive Verben із sich)",
-        "icon": "🪞",
+        "icon": "🔄",
         "rule_summary": "На основі твоїх 25+ дієслів за 04.09 та 07.09: зміна mich/dich/sich/uns/euch за особами, місце sich у реченні та різниця mich (Akk) vs mir (Dat).",
         "sub_exercises": [
             {

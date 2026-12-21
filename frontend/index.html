@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
-  <link rel="stylesheet" href="/static/styles.css?v=17" />
+  <link rel="stylesheet" href="/static/styles.css?v=19" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -348,7 +348,7 @@
       <div class="builder-columns">
         <!-- Ліва колонка: Крок 1 — Створення промпту -->
         <div class="builder-panel">
-          <div class="panel-step-badge">Крок 1 · Smart i+1 Промпт-генератор</div>
+          <div class="panel-step-badge">Крок 1 · Генератор промпту для ШІ</div>
           <h3>Створити промпт для ШІ (з перехресним словником)</h3>
 
           <div class="form-row">
@@ -404,7 +404,7 @@
           <div class="form-row checkbox-row">
             <label>
               <input type="checkbox" id="builder-include-vocab" checked />
-              Smart i+1 Sampler: додати пріоритетну вибірку слів із твого словника для перехресних речень
+              Розумний підбір слів (i+1): додати пріоритетну вибірку слів із твого словника для перехресних речень
             </label>
           </div>
 
@@ -416,6 +416,8 @@
               📋 Скопіювати промпт
             </button>
           </div>
+
+          <div id="prompt-status" class="status-box hidden" role="status"></div>
 
           <div class="form-row">
             <label for="prompt-output">Готовий промпт (компактні нормалізовані попапи + перехресні слова):</label>
@@ -519,15 +521,29 @@
           <input type="checkbox" id="player-loop" checked />
           <span>🔁 По колу</span>
         </label>
+
+        <button type="button" class="player-btn player-btn-collapse" id="btn-dock-collapse" title="Згорнути аудіо-плеєр">
+          ▾
+        </button>
       </div>
     </div>
   </footer>
 
+  <!-- Згорнутий компактний ярлик аудіо-плеєра -->
+  <div class="audio-dock-pill hidden" id="audio-dock-pill">
+    <button type="button" class="player-btn player-btn-main player-btn-mini" id="btn-pill-play" title="Старт / Пауза фонового плеєра">
+      ▶
+    </button>
+    <button type="button" class="dock-pill-expand" id="btn-dock-expand" title="Розгорнути аудіо-плеєр">
+      🎧 Плеєр ▴
+    </button>
+  </div>
+
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=18"></script>
-  <script src="/static/modules/grammar_labs.js?v=17"></script>
-  <script src="/static/modules/vocab_radar.js?v=17"></script>
-  <script src="/static/modules/pip_and_export.js?v=17"></script>
-  <script src="/static/app.js?v=17"></script>
+  <script src="/static/modules/exercises_workbench.js?v=19"></script>
+  <script src="/static/modules/grammar_labs.js?v=19"></script>
+  <script src="/static/modules/vocab_radar.js?v=19"></script>
+  <script src="/static/modules/pip_and_export.js?v=19"></script>
+  <script src="/static/app.js?v=19"></script>
 </body>
 </html>

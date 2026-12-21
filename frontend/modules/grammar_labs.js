@@ -102,7 +102,8 @@ window.DuApp = window.DuApp || {};
       return;
     }
     const items = sub.items;
-    const idx = ((gl.activeItemIdx % items.length) + items.length) % items.length;
+    const idx = Math.max(0, Math.min(gl.activeItemIdx, items.length - 1));
+    gl.activeItemIdx = idx;
     const item = items[idx];
 
     stage.innerHTML = `
@@ -112,9 +113,9 @@ window.DuApp = window.DuApp || {};
           <p class="panel-hint" style="margin-top:4px;">${esc(sub.description)}</p>
         </div>
         <div class="wb-ex-nav">
-          <button type="button" class="btn-secondary btn-sm" id="gl-prev">←</button>
+          <button type="button" class="btn-secondary btn-sm" id="gl-prev" ${idx <= 0 ? "disabled" : ""}>← Попереднє</button>
           <span class="wb-counter-pill">${idx + 1} / ${items.length}</span>
-          <button type="button" class="btn-secondary btn-sm" id="gl-next">→</button>
+          <button type="button" class="btn-secondary btn-sm" id="gl-next" ${idx >= items.length - 1 ? "disabled" : ""}>Наступне →</button>
         </div>
       </div>
 
@@ -123,7 +124,7 @@ window.DuApp = window.DuApp || {};
 
       <div class="wb-choices-row" id="gl-choices"></div>
 
-      <div class="umlaut-bar" id="gl-umlaut-bar"></div>
+      <div id="gl-umlaut-slot"></div>
 
       <div class="wb-input-inline-row">
         <input type="text" id="gl-manual-input" class="control-input" placeholder="Або впиши відповідь вручну і натисни Enter..." autocomplete="off" />
@@ -135,26 +136,13 @@ window.DuApp = window.DuApp || {};
     `;
 
     const choicesBox = stage.querySelector("#gl-choices");
-    const umlautBox = stage.querySelector("#gl-umlaut-bar");
+    const umlautSlot = stage.querySelector("#gl-umlaut-slot");
     const manualInp = stage.querySelector("#gl-manual-input");
     const fb = stage.querySelector("#gl-feedback");
 
-    ["ä", "ö", "ü", "ß", "Ä", "Ö", "Ü"].forEach((ch) => {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "umlaut-btn";
-      b.textContent = ch;
-      b.addEventListener("mousedown", (e) => e.preventDefault());
-      b.addEventListener("click", () => {
-        const start = manualInp.selectionStart ?? manualInp.value.length;
-        const end = manualInp.selectionEnd ?? manualInp.value.length;
-        manualInp.value = manualInp.value.slice(0, start) + ch + manualInp.value.slice(end);
-        manualInp.classList.remove("wb-input-ok", "wb-input-err");
-        manualInp.focus();
-        manualInp.setSelectionRange(start + 1, start + 1);
-      });
-      umlautBox.appendChild(b);
-    });
+    if (window.DuApp.createUmlautBar) {
+      umlautSlot.replaceWith(window.DuApp.createUmlautBar(manualInp));
+    }
 
     manualInp.addEventListener("input", () => {
       manualInp.classList.remove("wb-input-ok", "wb-input-err");
@@ -257,13 +245,18 @@ window.DuApp = window.DuApp || {};
       if (e.key === "Enter") evaluate(manualInp.value, null, false);
     });
     stage.querySelector("#gl-prev").addEventListener("click", () => {
-      gl.activeItemIdx = (idx - 1 + items.length) % items.length;
+      if (idx <= 0) return;
+      gl.activeItemIdx = idx - 1;
       renderCurrentDrill();
     });
     stage.querySelector("#gl-next").addEventListener("click", () => {
-      gl.activeItemIdx = (idx + 1) % items.length;
+      if (idx >= items.length - 1) return;
+      gl.activeItemIdx = idx + 1;
       renderCurrentDrill();
     });
+    if (window.DuApp.focusInputSafely) {
+      window.DuApp.focusInputSafely(manualInp);
+    }
   }
 
   function renderMatchingUserWords() {

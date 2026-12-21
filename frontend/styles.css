@@ -331,7 +331,7 @@ body[data-ui-theme="v1"] .focus-nav-bar {
 
 body[data-ui-theme="v1"] .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(540px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(540px, 100%), 1fr));
   gap: 26px;
   align-items: start;
 }
@@ -1098,6 +1098,7 @@ details[open] .complexity-arrow {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .panel-step-badge {
@@ -1259,11 +1260,11 @@ details[open] .complexity-arrow {
 .audio-dock-inner {
   max-width: 1360px;
   margin: 0 auto;
-  padding: 12px 24px;
+  padding: 9px 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px;
   flex-wrap: wrap;
 }
 
@@ -1540,8 +1541,8 @@ details[open] .complexity-arrow {
   border-radius: 8px;
   padding: 3px 10px;
   margin: 0 4px;
-  min-width: 120px;
-  max-width: 240px;
+  min-width: 68px;
+  max-width: min(260px, 100%);
   background: #ffffff;
   outline: none;
 }
@@ -1777,6 +1778,7 @@ details[open] .complexity-arrow {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .gl-rule-banner {
@@ -1853,8 +1855,22 @@ details[open] .complexity-arrow {
 .vdb-table-wrap {
   max-height: 560px;
   overflow-y: auto;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
   border: 1px solid var(--border-card);
   border-radius: 12px;
+}
+
+.vdb-empty-state {
+  padding: 32px 18px;
+  text-align: center;
+  color: var(--text-main);
+}
+
+.vdb-empty-icon {
+  font-size: 28px;
+  margin-bottom: 6px;
 }
 
 .vdb-table {
@@ -2080,6 +2096,246 @@ details[open] .complexity-arrow {
 /* Гарантований відступ знизу, щоб фіксований аудіо-плеєр не перекривав контент і Граматику */
 .main-container {
   padding-bottom: 120px !important;
+}
+
+body.dock-collapsed {
+  padding-bottom: 24px;
+}
+
+body.dock-collapsed .main-container {
+  padding-bottom: 68px !important;
+}
+
+/* Компактний згорнутий ярлик аудіо-плеєра */
+.audio-dock-pill {
+  position: fixed;
+  bottom: 14px;
+  right: 16px;
+  z-index: 120;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 999px;
+  background: var(--popup-bg);
+  color: #ffffff;
+  border: 1px solid var(--popup-border);
+  box-shadow: 0 8px 24px rgba(10, 25, 20, 0.28);
+}
+
+.player-btn-mini {
+  width: 32px;
+  height: 32px;
+  font-size: 13px;
+}
+
+.dock-pill-expand {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  padding: 4px 6px;
+  white-space: nowrap;
+}
+
+.dock-pill-expand:hover {
+  color: #ffe27a;
+}
+
+.player-btn-collapse {
+  width: 32px;
+  height: 32px;
+  font-size: 14px;
+}
+
+.study-stage,
+.word-card,
+.workbench-section {
+  min-width: 0;
+}
+
+/* ==================== АДАПТИВНІСТЬ (ПЛАНШЕТ ≤ 960px, ТЕЛЕФОН ≤ 640px) ==================== */
+@media (max-width: 960px) {
+  .gl-modules-nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .gl-mod-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+  }
+
+  .gl-mod-meta {
+    display: none;
+  }
+
+  .audio-dock-inner {
+    padding: 8px 14px;
+    gap: 10px;
+  }
+
+  .now-playing-uk {
+    display: none;
+  }
+
+  .player-now-playing {
+    min-width: 180px;
+  }
+}
+
+@media (max-width: 640px) {
+  .topbar {
+    position: static;
+  }
+
+  .topbar-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .brand-badge {
+    width: 32px;
+    height: 32px;
+    font-size: 13px;
+  }
+
+  .brand-title {
+    font-size: 15.5px;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .ui-switcher {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ui-switcher-label {
+    display: none;
+  }
+
+  .main-tabs {
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 2px;
+    gap: 6px;
+  }
+
+  .tab-btn {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .controls-inner {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+
+  .main-container {
+    padding: 12px 10px 120px !important;
+  }
+
+  body.dock-collapsed .main-container {
+    padding-bottom: 68px !important;
+  }
+
+  .builder-panel {
+    padding: 14px 12px;
+  }
+
+  .subtabs-strip {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 7px 8px;
+    gap: 6px;
+  }
+
+  .subtab-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .wb-ex-nav {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .wb-prompt-sentence {
+    font-size: 17px;
+    padding: 12px 14px;
+    line-height: 1.55;
+  }
+
+  .wb-inline-input {
+    font-size: 16px;
+    padding: 3px 8px;
+    max-width: 100%;
+  }
+
+  .wb-input-inline-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .vdb-table th,
+  .vdb-table td {
+    padding: 7px 8px;
+    font-size: 12.5px;
+  }
+
+  .vdb-filters-right {
+    width: 100%;
+  }
+
+  .vdb-filters-right .control-input,
+  .vdb-filters-right .control-select {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+
+  .word-card {
+    max-width: 100%;
+  }
+
+  .audio-dock-inner {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .player-now-playing {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .player-settings {
+    gap: 6px;
+  }
+
+  .player-setting-item label {
+    display: none;
+  }
+
+  .dock-select {
+    max-width: 170px;
+    font-size: 12px;
+  }
 }
 
 .hidden {

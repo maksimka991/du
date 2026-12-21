@@ -66,7 +66,7 @@ window.DuApp = window.DuApp || {};
         chips.push(`<span class="vdb-form-chip">+ ${esc(m.case)}</span>`);
       }
       if (m.is_reflexive) {
-        chips.push(`<span class="vdb-form-sub">🪞 sich</span>`);
+        chips.push(`<span class="vdb-form-sub">🔄 sich</span>`);
       }
       if (m.prefix_type === "trennbar") {
         chips.push(`<span class="vdb-form-sub">✂️ trennbar</span>`);
@@ -133,7 +133,33 @@ window.DuApp = window.DuApp || {};
     const wrap = document.getElementById("vdb-table-wrap");
     if (!wrap) return;
     if (!vdb.words.length) {
-      wrap.innerHTML = `<p class="panel-hint" style="padding:14px;">За цим фільтром слів не знайдено.</p>`;
+      const qHint = vdb.search ? ` за запитом «<strong>${esc(vdb.search)}</strong>»` : "";
+      wrap.innerHTML = `
+        <div class="vdb-empty-state">
+          <div class="vdb-empty-icon">🔍</div>
+          <div><strong>Нічого не знайдено${qHint}.</strong></div>
+          <p class="panel-hint" style="margin-top:4px;">Спробуй змінити пошуковий запит або скинути фільтри.</p>
+          <button type="button" class="btn-secondary btn-sm" id="vdb-reset-filters" style="margin-top:10px;">Скинути фільтри</button>
+        </div>
+      `;
+      wrap.querySelector("#vdb-reset-filters")?.addEventListener("click", () => {
+        vdb.source = "all";
+        vdb.pos = "all";
+        vdb.status = "all";
+        vdb.search = "";
+        const searchEl = document.getElementById("vdb-search");
+        if (searchEl) searchEl.value = "";
+        const stEl = document.getElementById("vdb-status-filter");
+        if (stEl) stEl.value = "all";
+        document.querySelectorAll("#vdb-source-tabs [data-source]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.source === "all");
+        });
+        document.querySelectorAll("#vdb-pos-tabs [data-pos]").forEach((b) => {
+          b.classList.toggle("active", b.dataset.pos === "all");
+        });
+        document.getElementById("vdb-pos-tabs")?.classList.remove("hidden");
+        loadWords();
+      });
       return;
     }
 

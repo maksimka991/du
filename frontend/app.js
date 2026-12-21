@@ -138,7 +138,7 @@ function bindUIEvents() {
       document.getElementById("vocab-db-view")?.classList.toggle("hidden", tab !== "vocab_db");
       document.getElementById("builder-view").classList.toggle("hidden", tab !== "builder");
       document.getElementById("review-view").classList.toggle("hidden", tab !== "review");
-      document.getElementById("audio-dock").classList.toggle("hidden", tab === "review");
+      syncDockVisibility();
 
       if (tab === "review") {
         stopPodcastPlayback();
@@ -239,14 +239,18 @@ function bindUIEvents() {
     }
   });
 
-  // Плеєр
+  // Плеєр та згортання дока
   document.getElementById("btn-play-pause").addEventListener("click", togglePodcastPlayback);
+  document.getElementById("btn-pill-play")?.addEventListener("click", togglePodcastPlayback);
   document.getElementById("btn-prev").addEventListener("click", () => skipPodcastTrack(-1));
   document.getElementById("btn-next").addEventListener("click", () => skipPodcastTrack(1));
+  document.getElementById("btn-dock-collapse")?.addEventListener("click", () => setDockCollapsed(true));
+  document.getElementById("btn-dock-expand")?.addEventListener("click", () => setDockCollapsed(false));
+  initDockCollapsedState();
 
-  // Гарячі клавіші (Пробіл / Стрілки)
+  // Гарячі клавіші (Пробіл / Стрілки — лише на вкладці Картки, щоб не заважати у вправах)
   document.addEventListener("keydown", (e) => {
-    if (state.activeTab === "review" || e.target.closest?.("button, input, textarea, select, summary, .word-token")) return;
+    if (state.activeTab !== "all" || e.target.closest?.("button, input, textarea, select, summary, .word-token")) return;
     if (e.code === "Space") {
       e.preventDefault();
       togglePodcastPlayback();
@@ -997,6 +1001,8 @@ function stopPodcastPlayback() {
   }
   stopCurrentAudio();
   document.getElementById("btn-play-pause").textContent = "▶";
+  const pillPlay = document.getElementById("btn-pill-play");
+  if (pillPlay) pillPlay.textContent = "▶";
   document.getElementById("player-phase-badge").textContent = "На паузі";
   document.querySelectorAll(".sentence-block.playing-active").forEach((el) => {
     el.classList.remove("playing-active");
@@ -1079,6 +1085,8 @@ function updateDockDisplay(trackItem, phaseText) {
 async function startPodcastPlayback() {
   state.isPlayingPodcast = true;
   document.getElementById("btn-play-pause").textContent = "⏸";
+  const pillPlay = document.getElementById("btn-pill-play");
+  if (pillPlay) pillPlay.textContent = "⏸";
 
   const controller = new AbortController();
   state.podcastAbortController = controller;
@@ -1210,6 +1218,53 @@ async function startPodcastPlayback() {
   }
 }
 
+// ==================== ЗГОРТАННЯ НИЖНЬОГО АУДІО-ПЛЕЄРА ====================
+
+function getDockMode() {
+  return state.activeTab === "all" ? "cards" : "tools";
+}
+
+function getDefaultDockCollapsed() {
+  if (window.innerWidth <= 768) return true;
+  // На вкладках Вправ, Граматики, Бази та AI плеєр за замовчуванням згорнутий у компактний ярлик,
+  // щоб не перекривати нижні кнопки й поля вводу.
+  return state.activeTab !== "all";
+}
+
+function setDockCollapsed(collapsed) {
+  state.dockOverride = state.dockOverride || { cards: null, tools: null };
+  state.dockOverride[getDockMode()] = Boolean(collapsed);
+  if (getDockMode() === "cards") {
+    try {
+      localStorage.setItem("du_dock_collapsed_cards", collapsed ? "1" : "0");
+    } catch (_) {}
+  }
+  syncDockVisibility();
+}
+
+function syncDockVisibility() {
+  const dock = document.getElementById("audio-dock");
+  const pill = document.getElementById("audio-dock-pill");
+  const isReview = state.activeTab === "review";
+  const mode = getDockMode();
+  const override = state.dockOverride ? state.dockOverride[mode] : null;
+  const collapsed = override !== null && override !== undefined ? override : getDefaultDockCollapsed();
+  if (dock) dock.classList.toggle("hidden", isReview || collapsed);
+  if (pill) pill.classList.toggle("hidden", isReview || !collapsed);
+  document.body.classList.toggle("dock-collapsed", isReview || collapsed);
+}
+
+function initDockCollapsedState() {
+  state.dockOverride = { cards: null, tools: null };
+  try {
+    const saved = localStorage.getItem("du_dock_collapsed_cards");
+    if (saved === "1") state.dockOverride.cards = true;
+    else if (saved === "0") state.dockOverride.cards = false;
+  } catch (_) {}
+  window.addEventListener("resize", () => syncDockVisibility());
+  syncDockVisibility();
+}
+
 // ==================== AI КОНСТРУКТОР ТА ІМПОРТ JSON ====================
 
 async function handleGeneratePrompt() {
@@ -1217,10 +1272,20 @@ async function handleGeneratePrompt() {
   const categoryName = document.getElementById("builder-category").value.trim() || "Нові слова";
   const userInput = document.getElementById("builder-words").value.trim();
   const includeKnown = document.getElementById("builder-include-vocab").checked;
+  const statusBox = document.getElementById("prompt-status");
 
   if (!userInput) {
-    alert("Введіть список слів або оберіть шаблон граматичної підтеми!");
+    if (statusBox) {
+      statusBox.textContent = "Введіть список слів або оберіть шаблон граматичної підтеми.";
+      statusBox.className = "status-box error";
+      statusBox.classList.remove("hidden");
+    }
+    document.getElementById("builder-words")?.focus();
     return;
+  }
+
+  if (statusBox) {
+    statusBox.classList.add("hidden");
   }
 
   const res = await fetch("/api/build-prompt", {
@@ -1237,6 +1302,11 @@ async function handleGeneratePrompt() {
   const outputEl = document.getElementById("prompt-output");
   outputEl.value = data.prompt || "";
   document.getElementById("btn-copy-prompt").disabled = false;
+  if (statusBox) {
+    statusBox.textContent = "✅ Промпт згенеровано! Скопіюй його і встав у чат ШІ.";
+    statusBox.className = "status-box";
+    statusBox.classList.remove("hidden");
+  }
 }
 
 async function handleCopyPrompt() {
