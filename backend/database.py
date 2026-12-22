@@ -242,6 +242,21 @@ def init_db() -> None:
         card_cols = {r["name"] for r in conn.execute("PRAGMA table_info(cards)").fetchall()}
         if "has_focus_word" not in card_cols:
             conn.execute("ALTER TABLE cards ADD COLUMN has_focus_word INTEGER NOT NULL DEFAULT 1")
+            # Backfill: старі «Фрази з життя» без фокусного слова (де headword = обрізане або повне речення)
+            legacy_phrases = conn.execute(
+                """
+                SELECT c.id, c.headword, s.de
+                FROM cards AS c
+                JOIN sentences AS s ON s.card_id = c.id
+                WHERE c.category = '⚡ Фрази з життя' AND c.part_of_speech = 'phrase'
+                """
+            ).fetchall()
+            for lp in legacy_phrases:
+                de_s = (lp["de"] or "").strip()
+                hw_s = (lp["headword"] or "").strip()
+                auto_hw = de_s[:38] + ("…" if len(de_s) > 38 else "")
+                if hw_s == auto_hw or hw_s == de_s:
+                    conn.execute("UPDATE cards SET has_focus_word = 0 WHERE id = ?", (lp["id"],))
         for slug, title, subtitle, icon, order in GRAMMAR_MODULES_SEED:
             conn.execute(
                 """
@@ -390,7 +405,9 @@ def sync_master_vocabulary() -> dict[str, int]:
             gender = c["gender"] or gender
             plural = c["plural"] or plural
             has_zashkvar = lemma in zashkvar_lemmas
-            status = "mastered" if (c["streak"] >= 2 and not has_zashkvar) else "learning"
+            # Єдине джерело істини для mastered — compute_word_mastery_map(sync_db_status=True);
+            # sync_master_vocabulary() лише гарантує, що картка не лишається у backlog
+            status = "learning"
 
             conn.execute(
                 """
@@ -402,9 +419,8 @@ def sync_master_vocabulary() -> dict[str, int]:
                 ON CONFLICT(lemma) DO UPDATE SET
                     status = CASE
                         WHEN words.status_manual = 1 THEN words.status
-                        WHEN excluded.status = 'mastered' THEN 'mastered'
-                        WHEN words.status = 'mastered' AND excluded.status = 'learning' THEN 'learning'
                         WHEN words.status = 'backlog' THEN 'learning'
+                        WHEN words.status = 'mastered' AND ? = 1 THEN 'learning'
                         ELSE words.status
                     END,
                     plural = CASE WHEN excluded.plural != '' THEN excluded.plural ELSE words.plural END,
@@ -421,6 +437,7 @@ def sync_master_vocabulary() -> dict[str, int]:
                     status,
                     json.dumps(morph, ensure_ascii=False),
                     now,
+                    1 if has_zashkvar else 0,
                 ),
             )
             w_row = conn.execute("SELECT id FROM words WHERE lemma = ?", (lemma,)).fetchone()
@@ -742,10 +759,32 @@ def get_known_vocabulary(*, reviewed_only: bool = False) -> List[Dict[str, Any]]
                 SELECT headword, translation, category, part_of_speech, mastery_level
                 FROM cards
                 WHERE id IN (SELECT card_id FROM review_state WHERE recall_streak >= 2)
+                  AND has_focus_word = 1
                 ORDER BY id ASC
                 """
             ).fetchall()
-            return [dict(r) for r in rows]
+            seen = {normalize_lemma(r["headword"]) for r in rows}
+            result = [dict(r) for r in rows]
+            # Долучаємо слова зі словника words зі статусом mastered (без дублів)
+            mastered_words = conn.execute(
+                """
+                SELECT display_headword, lemma, translation, source_list, pos
+                FROM words
+                WHERE status = 'mastered'
+                ORDER BY id ASC
+                """
+            ).fetchall()
+            for w in mastered_words:
+                if w["lemma"] not in seen:
+                    result.append({
+                        "headword": w["display_headword"],
+                        "translation": w["translation"],
+                        "category": w["source_list"],
+                        "part_of_speech": w["pos"],
+                        "mastery_level": 2,
+                    })
+                    seen.add(w["lemma"])
+            return result
 
         rows = conn.execute(
             "SELECT headword, translation, category, part_of_speech, mastery_level FROM cards WHERE has_focus_word = 1 ORDER BY id ASC"
@@ -897,32 +936,13 @@ def update_word_record(word_id: int, status: Optional[str] = None, is_favorite: 
             return False
         if status == "auto":
             lemma = wrow["lemma"]
-            # Перераховуємо автоматичний статус одразу на основі карток та зашкварів
-            has_card = False
-            max_streak = 0
-            for crow in conn.execute(
-                """
-                SELECT c.headword, COALESCE(r.recall_streak, 0) AS streak
-                FROM cards AS c
-                LEFT JOIN review_state AS r ON r.card_id = c.id
-                WHERE c.has_focus_word = 1
-                """
-            ).fetchall():
-                if normalize_lemma(crow["headword"]) == lemma:
-                    has_card = True
-                    max_streak = max(max_streak, int(crow["streak"] or 0))
-            has_zashkvar = bool(
-                conn.execute(
-                    "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
-                    (lemma,),
-                ).fetchone()
+            has_card = any(
+                normalize_lemma(crow["headword"]) == lemma
+                for crow in conn.execute("SELECT headword FROM cards WHERE has_focus_word = 1").fetchall()
             )
-            if not has_card:
-                recomputed = "backlog"
-            elif max_streak >= 2 and not has_zashkvar:
-                recomputed = "mastered"
-            else:
-                recomputed = "learning"
+            # Єдине джерело істини: api_update_word одразу після цього викликає compute_word_mastery_map(sync_db_status=True),
+            # а для слів без активної картки повертаємо backlog
+            recomputed = "learning" if has_card else "backlog"
             conn.execute(
                 "UPDATE words SET status = ?, status_manual = 0 WHERE id = ?",
                 (recomputed, word_id),
@@ -959,6 +979,20 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
             None,
         )
         if existing_sent:
+            if has_focus:
+                c_row = conn.execute(
+                    "SELECT id, has_focus_word FROM cards WHERE id = ?",
+                    (existing_sent["card_id"],),
+                ).fetchone()
+                if c_row and not c_row["has_focus_word"]:
+                    cnt = conn.execute(
+                        "SELECT COUNT(*) FROM sentences WHERE card_id = ?", (c_row["id"],)
+                    ).fetchone()[0]
+                    if cnt == 1:
+                        conn.execute(
+                            "UPDATE cards SET headword = ?, has_focus_word = 1 WHERE id = ?",
+                            (clean_focus, c_row["id"]),
+                        )
             return {
                 "card_id": existing_sent["card_id"],
                 "sentence_id": existing_sent["id"],
@@ -1215,14 +1249,33 @@ def get_weak_items_list(limit: int = 25) -> List[Dict[str, Any]]:
 
 
 def sync_auto_word_status(word_lemma: str, target_status: str) -> None:
-    """Оновлює статус слова в words автоматично, лише якщо користувач не зафіксував статус вручну."""
+    """Оновлює статус слова в words автоматично (не чіпає status_manual=1 і не переводить backlog у learning без картки)."""
+    if not word_lemma or target_status not in {"backlog", "learning", "mastered"}:
+        return
+    init_db()
+    norm_l = normalize_lemma(word_lemma)
+    with closing(get_connection()) as conn, conn:
+        if target_status == "learning":
+            conn.execute(
+                "UPDATE words SET status = 'learning' WHERE lemma = ? AND status_manual = 0 AND status != 'backlog'",
+                (norm_l,),
+            )
+        else:
+            conn.execute(
+                "UPDATE words SET status = ? WHERE lemma = ? AND status_manual = 0",
+                (target_status, norm_l),
+            )
+
+
+def sync_auto_word_status_if_mastered(word_lemma: str, target_status: str) -> None:
+    """Змінює статус слова лише якщо воно зараз mastered (напр., коли елемент став due)."""
     if not word_lemma or target_status not in {"backlog", "learning", "mastered"}:
         return
     init_db()
     norm_l = normalize_lemma(word_lemma)
     with closing(get_connection()) as conn, conn:
         conn.execute(
-            "UPDATE words SET status = ? WHERE lemma = ? AND status_manual = 0",
+            "UPDATE words SET status = ? WHERE lemma = ? AND status_manual = 0 AND status = 'mastered'",
             (target_status, norm_l),
         )
 

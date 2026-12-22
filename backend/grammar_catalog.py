@@ -422,6 +422,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Одне сильне дієслово проходить усі 4 форми підряд у знайомому контексті.",
                 "items": [
                     {
+                        "id": "strong_verbs_timeline_4_01",
                         "prompt": "Інфінітив (після модального): Ich muss heute mit dem Anwalt ___.",
                         "answer": "sprechen",
                         "choices": ["sprechen", "spricht", "gesprochen"],
@@ -429,6 +430,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Після модального muss у кінці завжди чистий Infinitiv: sprechen.",
                     },
                     {
+                        "id": "strong_verbs_timeline_4_02",
                         "prompt": "Präsens (er): Er ___ (sprechen) gerade ruhig am Telefon.",
                         "answer": "spricht",
                         "choices": ["spricht", "sprecht", "sprach"],
@@ -436,6 +438,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "У 2-й і 3-й особі однини Präsens коренева e змінюється на i: du sprichst, er spricht.",
                     },
                     {
+                        "id": "strong_verbs_timeline_4_03",
                         "prompt": "Präteritum (минулий писемний): Gestern ___ (sprechen) er kurz mit meinen Schwiegereltern.",
                         "answer": "sprach",
                         "choices": ["sprach", "spricht", "gesprochen"],
@@ -443,6 +446,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Ряд аблауту e – a – o: у Präteritum 1 і 3 ос. однини закінчення немає: ich/er sprach.",
                     },
                     {
+                        "id": "strong_verbs_timeline_4_04",
                         "prompt": "Perfekt (розмовний минулий): Wir haben kein Wort verstanden, als er ___ (sprechen, Partizip II) hat.",
                         "answer": "gesprochen",
                         "choices": ["gesprochen", "gesprecht", "sprach"],
@@ -457,6 +461,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Автоматизація зміни кореневої голосної e → i/ie та a → ä у 2-й і 3-й особі однини.",
                 "items": [
                     {
+                        "id": "strong_verbs_vowel_shift_01",
                         "prompt": "Ich gebe den Schlüssel. → Warum ___ (geben) du mir keinen Schlüssel?",
                         "answer": "gibst",
                         "choices": ["gibst", "gebst", "gabst"],
@@ -464,6 +469,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "geben → du g[i]bst, er g[i]bt (e → i).",
                     },
                     {
+                        "id": "strong_verbs_vowel_shift_02",
                         "prompt": "Ich fahre in die Niederlande. → Wann ___ (fahren) du mit dem Zug los?",
                         "answer": "fährst",
                         "choices": ["fährst", "fahrst", "fuhrst"],
@@ -471,6 +477,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "fahren → du f[ä]hrst, er f[ä]hrt (a → ä).",
                     },
                     {
+                        "id": "strong_verbs_vowel_shift_03",
                         "prompt": "Ich helfe gern. → ___ (helfen) du mir bitte kurz mit dem Koffer?",
                         "answer": "Hilfst",
                         "choices": ["Hilfst", "Helfst", "Halfst"],
@@ -478,6 +485,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "helfen → du h[i]lfst, er h[i]lft (e → i).",
                     },
                     {
+                        "id": "strong_verbs_vowel_shift_04",
                         "prompt": "Ich halte an der Ampel. → Wer an der roten Ampel nicht ___ (halten), bekommt eine Strafe.",
                         "answer": "hält",
                         "choices": ["hält", "haltet", "hielt"],
@@ -492,6 +500,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Вибір допоміжного дієслова haben / sein та сильної форми Partizip II.",
                 "items": [
                     {
+                        "id": "strong_verbs_perfekt_aux_01",
                         "prompt": "Letzte Woche ___ wir mit dem Zug in die Niederlande gefahren.",
                         "answer": "sind",
                         "choices": ["sind", "haben", "waren"],
@@ -499,6 +508,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "fahren — рух із точки А в точку Б, тому Perfekt із sein: wir sind gefahren.",
                     },
                     {
+                        "id": "strong_verbs_perfekt_aux_02",
                         "prompt": "Ich ___ meinen Schlüssel leider zu Hause vergessen.",
                         "answer": "habe",
                         "choices": ["habe", "bin", "hatte"],
@@ -506,6 +516,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Перехідне дієслово з додатком в Akkusativ (meinen Schlüssel) → завжди haben!",
                     },
                     {
+                        "id": "strong_verbs_perfekt_aux_03",
                         "prompt": "Heute Morgen ___ ich viel zu spät aufgewacht.",
                         "answer": "bin",
                         "choices": ["bin", "habe", "war"],
@@ -513,6 +524,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "aufwachen та aufstehen означають зміну стану → завжди sein (ich bin aufgewacht / aufgestanden)!",
                     },
                     {
+                        "id": "strong_verbs_perfekt_aux_04",
                         "prompt": "Wegen des Lärms auf der Straße habe ich kein Wort ___ (verstehen).",
                         "answer": "verstanden",
                         "choices": ["verstanden", "versteht", "geverstanden"],
@@ -527,6 +539,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Впізнай правильну форму Präteritum або Partizip II за рядом чергування голосних.",
                 "items": [
                     {
+                        "id": "strong_verbs_ablaut_rhythm_01",
                         "prompt": "(finden): Er sagte, dass er meinen Schlüssel vor der Tür ___ hat.",
                         "answer": "gefunden",
                         "choices": ["gefunden", "gefindet", "gefanden"],
@@ -534,6 +547,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "finden – fand – hat gefunden.",
                     },
                     {
+                        "id": "strong_verbs_ablaut_rhythm_02",
                         "prompt": "(helfen): Obwohl er wenig Zeit hatte, ___ (Präteritum) er mir beim Umzug.",
                         "answer": "half",
                         "choices": ["half", "hilft", "geholfen"],
@@ -541,6 +555,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "helfen – half – hat geholfen.",
                     },
                     {
+                        "id": "strong_verbs_ablaut_rhythm_03",
                         "prompt": "(gleiten): Das Auto ist auf der nassen Straße ___ (Partizip II).",
                         "answer": "geglitten",
                         "choices": ["geglitten", "gegleitet", "glitt"],
@@ -555,6 +570,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Співрозмовник питає про сьогодні — відповідай, що вже зробив це вчора.",
                 "items": [
                     {
+                        "id": "strong_verbs_dialog_past_01",
                         "prompt": "— Schließt du bitte alle Türen ab? — Ich habe sie schon ___ (abschließen)!",
                         "answer": "abgeschlossen",
                         "choices": ["abgeschlossen", "abgeschließt", "geschlossen"],
@@ -562,6 +578,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "schließen – schloss – geschlossen; з відокремлюваним ab- → abgeschlossen.",
                     },
                     {
+                        "id": "strong_verbs_dialog_past_02",
                         "prompt": "— Isst oder trinkst du etwas? — Danke, ich habe gerade ein Glas Wasser ___ (trinken).",
                         "answer": "getrunken",
                         "choices": ["getrunken", "getrinkt", "trank"],
@@ -584,6 +601,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Розрізнення заборони (nicht dürfen) та відсутності необхідності (nicht müssen), поради (sollen) і здатності (können).",
                 "items": [
                     {
+                        "id": "modals_modal_meaning_01",
                         "prompt": "Beim Fahren ___ man nicht ohne Headset telefonieren, sonst bekommt man eine Strafe.",
                         "answer": "darf",
                         "choices": ["darf", "muss", "soll"],
@@ -591,6 +609,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "nicht dürfen = сувора заборона! А nicht müssen означало б лише «не обов'язково».",
                     },
                     {
+                        "id": "modals_modal_meaning_02",
                         "prompt": "Morgen sind Ferien, deshalb ___ wir nicht früh aufstehen.",
                         "answer": "müssen",
                         "choices": ["müssen", "dürfen", "können"],
@@ -598,6 +617,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "nicht müssen = не потрібно / не обов'язково.",
                     },
                     {
+                        "id": "modals_modal_meaning_03",
                         "prompt": "Wegen der hohen Strafe ___ du sofort deinen Anwalt fragen.",
                         "answer": "solltest",
                         "choices": ["solltest", "darfst", "willst"],
@@ -612,6 +632,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Модальне на 2-му місці (без закінчення в ich/er!) + чистий інфінітив у кінці.",
                 "items": [
                     {
+                        "id": "modals_modal_frame_01",
                         "prompt": "Vor dem Besuch meiner Schwiegereltern ___ (müssen, ich) noch die ganze Wohnung aufräumen.",
                         "answer": "muss",
                         "choices": ["muss", "musse", "müsst"],
@@ -619,6 +640,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "У 1-й і 3-й особі однини (ich / er / sie / es) модальні НЕ мають закінчення -e чи -t: ich muss, er kann, ich will.",
                     },
                     {
+                        "id": "modals_modal_frame_02",
                         "prompt": "___ (können, du) mir bitte deinen Schlüssel geben?",
                         "answer": "Kannst",
                         "choices": ["Kannst", "Könnst", "Kann"],
@@ -633,6 +655,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Після weil / damit / obwohl основний інфінітив стоїть ПЕРЕД модальним у самому кінці.",
                 "items": [
                     {
+                        "id": "modals_modal_subordinate_01",
                         "prompt": "Gib mir deinen Schlüssel, damit ich die Tür ___ ___ (відчинити можу).",
                         "answer": "öffnen kann",
                         "choices": ["öffnen kann", "kann öffnen", "öffne kann"],
@@ -640,6 +663,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "У підрядному реченні змінюване модальне дієслово закриває речення: ... die Tür öffnen kann.",
                     },
                     {
+                        "id": "modals_modal_subordinate_02",
                         "prompt": "Die Anwälte erklärten mir, wie ich eine hohe Strafe ___ ___ (уникнути можу).",
                         "answer": "vermeiden kann",
                         "choices": ["vermeiden kann", "kann vermeiden", "vermeide kann"],
@@ -654,6 +678,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "У минулому часі модальні вживаються у Präteritum (завжди без умляута!).",
                 "items": [
                     {
+                        "id": "modals_modal_praeteritum_01",
                         "prompt": "Er hatte Pech und ___ (müssen, Präteritum) wegen des Fehlers eine Strafe bezahlen.",
                         "answer": "musste",
                         "choices": ["musste", "müsste", "gemusst"],
@@ -661,6 +686,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "müssen → ich/er musste (без умляута! Бо müsste з умляутом — це «мусив би»).",
                     },
                     {
+                        "id": "modals_modal_praeteritum_02",
                         "prompt": "Wegen des Lärms auf der Straße ___ (können, ich, Präteritum) am Telefon kein Wort verstehen.",
                         "answer": "konnte",
                         "choices": ["konnte", "könnte", "kannte"],
@@ -668,6 +694,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "können → ich/er konnte.",
                     },
                     {
+                        "id": "modals_modal_praeteritum_03",
                         "prompt": "Als Kind ___ (dürfen, er, Präteritum) nicht lange fernsehen.",
                         "answer": "durfte",
                         "choices": ["durfte", "dürfte", "darfte"],
@@ -682,6 +709,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Живі мовні формули з Könnten / Dürfte / Möchten.",
                 "items": [
                     {
+                        "id": "modals_modal_polite_01",
                         "prompt": "У готелі: Entschuldigung, ___ ich bitte das Fenster aufmachen? Es ist sehr warm.",
                         "answer": "dürfte",
                         "choices": ["dürfte", "müsste", "sollte"],
@@ -689,6 +717,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Darf ich / Dürfte ich...? — найприродніша форма попросити дозволу.",
                     },
                     {
+                        "id": "modals_modal_polite_02",
                         "prompt": "Прохання про допомогу: ___ du mir bitte kurz beim Aufräumen helfen?",
                         "answer": "Könntest",
                         "choices": ["Könntest", "Müsstest", "Dürftest"],
@@ -711,6 +740,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Підставляємо прийменник разом із правильним артиклем/займенником.",
                 "items": [
                     {
+                        "id": "rektion_rektion_3in1_01",
                         "prompt": "Ich warte schon eine halbe Stunde vor der Tür ___ (на тебе).",
                         "answer": "auf dich",
                         "choices": ["auf dich", "auf dir", "an dich", "für dich"],
@@ -718,6 +748,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "warten auf + Akkusativ → auf dich!",
                     },
                     {
+                        "id": "rektion_rektion_3in1_02",
                         "prompt": "Erinnert ihr euch noch ___ (про нашу відпустку: der Urlaub) in den Niederlanden?",
                         "answer": "an unseren Urlaub",
                         "choices": ["an unseren Urlaub", "an unserem Urlaub", "auf unseren Urlaub", "über unseren Urlaub"],
@@ -725,6 +756,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sich erinnern an + Akkusativ (список 04.09 та 18.09) → der Urlaub стає an unseren Urlaub.",
                     },
                     {
+                        "id": "rektion_rektion_3in1_03",
                         "prompt": "Die dunkle Soße mit Zwiebeln schmeckt ___ (мені) wirklich toll!",
                         "answer": "mir",
                         "choices": ["mir", "mich", "für mich"],
@@ -732,6 +764,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Група Dativ-дієслів зі списку 28.08: schmecken, gefallen, gehören, passen, helfen, danken, zuhören + Dativ!",
                     },
                     {
+                        "id": "rektion_rektion_3in1_04",
                         "prompt": "Im kalten Winter träume ich oft ___ (про сонце: die Sonne) und Meer.",
                         "answer": "von der Sonne",
                         "choices": ["von der Sonne", "von die Sonne", "über die Sonne"],
@@ -746,6 +779,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Питання до людини (Прийменник + wen/wem) проти питання до речі/події (Wo(r)+прийменник).",
                 "items": [
                     {
+                        "id": "rektion_rektion_questions_01",
                         "prompt": "Відповідь: «Ich warte auf meinen Anwalt.» → ___ wartest du?",
                         "answer": "Auf wen",
                         "choices": ["Auf wen", "Worauf", "Auf wem"],
@@ -753,6 +787,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Про людину в Akkusativ: Прийменник + wen? → Auf wen wartest du?",
                     },
                     {
+                        "id": "rektion_rektion_questions_02",
                         "prompt": "Відповідь: «Ich warte auf den nächsten Bus.» → ___ wartest du?",
                         "answer": "Worauf",
                         "choices": ["Worauf", "Auf was", "Auf wen"],
@@ -760,6 +795,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Про неістоту: Wo + r (бо auf починається з голосної) + auf → Worauf?",
                     },
                     {
+                        "id": "rektion_rektion_questions_03",
                         "prompt": "Відповідь: «Ich telefoniere mit meinen Schwiegereltern.» → ___ telefonierst du?",
                         "answer": "Mit wem",
                         "choices": ["Mit wem", "Womit", "Mit wen"],
@@ -774,6 +810,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Перехід від дієслова з прийменником до цілого підрядного речення.",
                 "items": [
                     {
+                        "id": "rektion_rektion_da_bridge_01",
                         "prompt": "Wir warten ___, dass unser Nachbar uns den Schlüssel gibt.",
                         "answer": "darauf",
                         "choices": ["darauf", "daran", "davon"],
@@ -781,6 +818,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "warten auf → warten darauf, dass...",
                     },
                     {
+                        "id": "rektion_rektion_da_bridge_02",
                         "prompt": "Ich erinnere mich gut ___, dass die Straße damals gesperrt war.",
                         "answer": "daran",
                         "choices": ["daran", "darauf", "darüber"],
@@ -795,6 +833,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "sprechen mit vs über, sich freuen auf vs über, helfen bei.",
                 "items": [
                     {
+                        "id": "rektion_rektion_contrast_01",
                         "prompt": "Ich habe mit dem Anwalt ___ die hohe Strafe gesprochen.",
                         "answer": "über",
                         "choices": ["über", "auf", "von"],
@@ -802,6 +841,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sprechen mit + Dativ (з ким) + über + Akkusativ (про що).",
                     },
                     {
+                        "id": "rektion_rektion_contrast_02",
                         "prompt": "Mein Nachbar hat mir gestern ___ dem Umzug geholfen.",
                         "answer": "bei",
                         "choices": ["bei", "für", "auf"],
@@ -816,6 +856,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "12 дієслів із твого списку за 28.08, які ЗАВЖДИ вимагають Dativ.",
                 "items": [
                     {
+                        "id": "rektion_rektion_dativ_blitz_01",
                         "prompt": "Wem gehört dieser Koffer? — Er gehört ___ (мій родич: der Verwandte).",
                         "answer": "meinem Verwandten",
                         "choices": ["meinem Verwandten", "meinen Verwandten", "mein Verwandter"],
@@ -823,6 +864,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "gehören + Dativ → meinem Verwandten.",
                     },
                     {
+                        "id": "rektion_rektion_dativ_blitz_02",
                         "prompt": "Bitte hör ___ (мені) jetzt aufmerksam zu!",
                         "answer": "mir",
                         "choices": ["mir", "mich", "an mich"],
@@ -830,6 +872,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "В українській «слухати кого/що» (знахідний), а в німецькій zuhören + Dativ (mir)!",
                     },
                     {
+                        "id": "rektion_rektion_dativ_blitz_03",
                         "prompt": "Das helle Kleid steht ___ (їй: sie) wunderbar!",
                         "answer": "ihr",
                         "choices": ["ihr", "sie", "ihm"],
@@ -852,6 +895,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Бачиш готову відповідь — обери точне питальне слово до виділеного фрагмента.",
                 "items": [
                     {
+                        "id": "questions_reverse_qa_01",
                         "prompt": "Відповідь: Wir fahren im Sommer [in die Niederlande]. → ___ fahrt ihr im Sommer?",
                         "answer": "Wohin",
                         "choices": ["Wohin", "Wo", "Woher"],
@@ -859,6 +903,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Рух у напрямку (in die...) → завжди Wohin? (Куди?).",
                     },
                     {
+                        "id": "questions_reverse_qa_02",
                         "prompt": "Відповідь: Der Schlüssel steckt [in der Tür]. → ___ steckt der Schlüssel?",
                         "answer": "Wo",
                         "choices": ["Wo", "Wohin", "Was"],
@@ -866,6 +911,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Місцезнаходження без переміщення (in der Tür, Dativ) → Wo? (Де?).",
                     },
                     {
+                        "id": "questions_reverse_qa_03",
                         "prompt": "Відповідь: Der Zug fährt [um 8 Uhr] los. → ___ fährt der Zug los?",
                         "answer": "Um wie viel Uhr",
                         "choices": ["Um wie viel Uhr", "Wie lange", "Wie viele"],
@@ -873,6 +919,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Точна година на годиннику (список 24.07) → Um wie viel Uhr? (або загальніше Wann?).",
                     },
                     {
+                        "id": "questions_reverse_qa_04",
                         "prompt": "Відповідь: Ich habe [meinen Anwalt] angerufen. → ___ hast du angerufen?",
                         "answer": "Wen",
                         "choices": ["Wen", "Wer", "Wem"],
@@ -887,6 +934,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Чітке розрізнення відмінків питального слова про людину.",
                 "items": [
                     {
+                        "id": "questions_question_traps_01",
                         "prompt": "___ hat die dunkle Soße verschüttet?",
                         "answer": "Wer",
                         "choices": ["Wer", "Wen", "Wem"],
@@ -894,6 +942,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Хто виконує дію? — Wer? (завжди з дієсловом у 3 ос. однини hat!).",
                     },
                     {
+                        "id": "questions_question_traps_02",
                         "prompt": "___ hast du am Flughafen abgeholt?",
                         "answer": "Wen",
                         "choices": ["Wen", "Wer", "Wem"],
@@ -901,6 +950,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "jemanden abholen (+ Akk) → Wen?",
                     },
                     {
+                        "id": "questions_question_traps_03",
                         "prompt": "___ hast du gestern beim Umzug geholfen?",
                         "answer": "Wem",
                         "choices": ["Wem", "Wen", "Wer"],
@@ -915,6 +965,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "У питанні з питальним словом дієслово на 2-му місці; у питанні Так/Ні — на 1-му!",
                 "items": [
                     {
+                        "id": "questions_question_order_01",
                         "prompt": "Wann ___ ___ die Wohnung auf? (прибираєш ти)",
                         "answer": "räumst du",
                         "choices": ["räumst du", "du räumst", "aufräumst du"],
@@ -922,6 +973,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Поз. 1: Wann, Поз. 2: дієслово räumst, далі підмет du, префікс auf у самому кінці!",
                     },
                     {
+                        "id": "questions_question_order_02",
                         "prompt": "___ ___ schon eine Bewerbung geschickt? (Ти вже надіслав)",
                         "answer": "Hast du",
                         "choices": ["Hast du", "Du hast", "Wann hast"],
@@ -936,6 +988,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Після «Weißt du, ... / Können Sie mir sagen, ...» дієслово переїжджає в самий кінець!",
                 "items": [
                     {
+                        "id": "questions_indirect_questions_01",
                         "prompt": "Wo ist die nächste Haltestelle? → Können Sie mir bitte sagen, wo die nächste Haltestelle ___?",
                         "answer": "ist",
                         "choices": ["ist", "steht", "sein"],
@@ -943,6 +996,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "У непрямому питанні wo працює як підрядний сполучник — дієслово ist іде в самий кінець!",
                     },
                     {
+                        "id": "questions_indirect_questions_02",
                         "prompt": "Wann hat der Zug Verspätung? → Weißt du, warum sich der Zug heute ___ ___ (запізнився у Perfekt)?",
                         "answer": "verspätet hat",
                         "choices": ["verspätet hat", "hat verspätet", "verspäten hat"],
@@ -957,6 +1011,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Вибір конкретного предмета (welcher/welche/welches) та кількість (wie viele vs wie viel).",
                 "items": [
                     {
+                        "id": "questions_welche_wieviele_01",
                         "prompt": "___ Fehler hast du in der Prüfung gemacht?",
                         "answer": "Wie viele",
                         "choices": ["Wie viele", "Wie viel", "Welche"],
@@ -964,6 +1019,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Із множиною злічуваних іменників (Fehler, Stunden, Sachen) — завжди Wie viele?",
                     },
                     {
+                        "id": "questions_welche_wieviele_02",
                         "prompt": "In ___ Straße wohnt dein Anwalt?",
                         "answer": "welcher",
                         "choices": ["welcher", "welche", "welchem"],
@@ -986,6 +1042,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Відчуй різницю, де стоїть дієслово після denn, danach і obwohl!",
                 "items": [
                     {
+                        "id": "connectors_traffic_light_order_01",
                         "prompt": "Bitte stör mich nicht, denn ___ (я розмовляю) gerade am Telefon.",
                         "answer": "ich spreche",
                         "choices": ["ich spreche", "spreche ich", "ich am Telefon spreche"],
@@ -993,6 +1050,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Після denn (бо/адже) порядок слів звичайний прямий: підмет (ich) + дієслово (spreche)!",
                     },
                     {
+                        "id": "connectors_traffic_light_order_02",
                         "prompt": "Zuerst spüle ich das Geschirr. Danach ___ (прибираю я) die Küche auf.",
                         "answer": "räume ich",
                         "choices": ["räume ich", "ich räume", "ich aufräume"],
@@ -1000,6 +1058,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "danach займає 1-ше місце в реченні, тому ОДРАЗУ за ним на 2-му місці має стояти дієслово: Danach räume ich...!",
                     },
                     {
+                        "id": "connectors_traffic_light_order_03",
                         "prompt": "Wir sind mit dem Zug gefahren, obwohl das Flugzeug sehr günstig ___ (був).",
                         "answer": "war",
                         "choices": ["war", "waren", "ist gewesen"],
@@ -1014,6 +1073,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Обери зв'язку за логікою: причина (da/weil), наслідок (deshalb), всупереч (obwohl/trotzdem), послідовність (danach/bevor).",
                 "items": [
                     {
+                        "id": "connectors_logic_glue_01",
                         "prompt": "___ die Straße wegen des Regens gesperrt war, kamen wir zu spät.",
                         "answer": "Da",
                         "choices": ["Da", "Obwohl", "Damit"],
@@ -1021,6 +1081,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "da = «оскільки / позаяк» (повний синонім weil за граматикою — дієслово war у кінці, але da найчастіше ставлять саме на ПОЧАТКУ речення!).",
                     },
                     {
+                        "id": "connectors_logic_glue_02",
                         "prompt": "Es regnet stark. ___ gehen wir draußen ruhig spazieren.",
                         "answer": "Trotzdem",
                         "choices": ["Trotzdem", "Obwohl", "Deshalb"],
@@ -1028,6 +1089,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Бачиш дієслово gehen одразу після пропуску? Значить це прислівник-зв'язка з інверсією Trotzdem (попри це), а не obwohl!",
                     },
                     {
+                        "id": "connectors_logic_glue_03",
                         "prompt": "Ich habe einen Fehler gemacht, ___ musste ich eine Strafe zahlen.",
                         "answer": "deshalb",
                         "choices": ["deshalb", "weil", "denn"],
@@ -1042,6 +1104,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Перебудуй ту саму думку між obwohl ↔ trotzdem та weil ↔ denn ↔ deshalb.",
                 "items": [
                     {
+                        "id": "connectors_rephrase_synonyms_01",
                         "prompt": "Obwohl er wenig Zeit hatte, half er mir. → Er hatte wenig Zeit, ___ ___ er mir.",
                         "answer": "trotzdem half",
                         "choices": ["trotzdem half", "trotzdem er half", "obwohl half"],
@@ -1049,6 +1112,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "obwohl тягне дієслово в кінець (hatte), а його брат за змістом trotzdem вимагає дієслова одразу після себе (trotzdem half er)!",
                     },
                     {
+                        "id": "connectors_rephrase_synonyms_02",
                         "prompt": "Ich beeile mich, weil es schon spät ist. → Es ist schon spät, ___ ___ ich mich.",
                         "answer": "deshalb beeile",
                         "choices": ["deshalb beeile", "weil beeile", "deshalb ich beeile"],
@@ -1063,6 +1127,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Коли підрядне з da / obwohl / wenn / bevor стоїть ПЕРШИМ — після коми одразу йде дієслово!",
                 "items": [
                     {
+                        "id": "connectors_verb_comma_verb_01",
                         "prompt": "Obwohl die Tickets sehr günstig waren, ___ ___ lieber mit dem Zug gefahren. (ми поїхали)",
                         "answer": "sind wir",
                         "choices": ["sind wir", "wir sind", "gefahren wir"],
@@ -1070,6 +1135,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "На межі коми зустрічаються два дієслова: ... waren, sind wir ... (усе підрядне речення займає Позицію 1!).",
                     },
                     {
+                        "id": "connectors_verb_comma_verb_02",
                         "prompt": "Bevor wir das Haus verlassen, ___ ___ alle Fenster zumachen. (мусимо ми)",
                         "answer": "müssen wir",
                         "choices": ["müssen wir", "wir müssen", "machen wir"],
@@ -1084,6 +1150,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "damit (коли підмети різні) та um ... zu + Infinitiv (коли підмет один і той самий).",
                 "items": [
                     {
+                        "id": "connectors_damit_um_zu_01",
                         "prompt": "Gib mir deinen Schlüssel, ___ ich die Tür öffnen kann.",
                         "answer": "damit",
                         "choices": ["damit", "um", "weil"],
@@ -1091,6 +1158,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Ти даєш, а відчиняю я (підмети різні) → використовуємо тільки damit!",
                     },
                     {
+                        "id": "connectors_damit_um_zu_02",
                         "prompt": "Ich rufe den Anwalt an, ___ keinen Fehler zu machen.",
                         "answer": "um",
                         "choices": ["um", "damit", "dass"],
@@ -1113,6 +1181,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Прямий додаток (haben, brauchen, vergessen, suchen → Akk) проти прийменників mit, bei, zu, von, nach (завжди → Dat).",
                 "items": [
                     {
+                        "id": "articles_case_triggers_01",
                         "prompt": "Ich habe ___ Schlüssel (der Schlüssel) im Hotel vergessen.",
                         "answer": "meinen",
                         "choices": ["meinen", "mein", "meinem"],
@@ -1120,6 +1189,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Тільки чоловічий рід змінює форму в Akkusativ: der → den, ein → einen, mein → meinen!",
                     },
                     {
+                        "id": "articles_case_triggers_02",
                         "prompt": "Wir fahren lieber mit ___ Zug (der Zug) in den Urlaub.",
                         "answer": "dem",
                         "choices": ["dem", "den", "der"],
@@ -1134,6 +1204,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Найчастіша помилка: жіночий артикль die у Dativ однини перетворюється на der!",
                 "items": [
                     {
+                        "id": "articles_fem_dativ_der_01",
                         "prompt": "die Prüfung → Bei ___ Prüfung war ich sehr ruhig und aufmerksam.",
                         "answer": "der",
                         "choices": ["der", "die", "dem"],
@@ -1141,6 +1212,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "bei + Dativ: жіночий рід die Prüfung стає bei der Prüfung!",
                     },
                     {
+                        "id": "articles_fem_dativ_der_02",
                         "prompt": "die Straße → Draußen auf ___ Straße gibt es heute viel Lärm.",
                         "answer": "der",
                         "choices": ["der", "die", "dem"],
@@ -1148,6 +1220,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Wo? (де?) → Dativ жіночого роду: auf der Straße.",
                     },
                     {
+                        "id": "articles_fem_dativ_der_03",
                         "prompt": "Ich stehe in der Schlange vor ___ Bäckerei (die Bäckerei).",
                         "answer": "der",
                         "choices": ["der", "die", "dem"],
@@ -1162,6 +1235,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Прослідкуй, як der Anwalt проходить усі 4 відмінки в живих реченнях.",
                 "items": [
                     {
+                        "id": "articles_four_cases_loop_01",
                         "prompt": "___ Anwalt telefoniert gerade.",
                         "answer": "Der",
                         "choices": ["Der", "Den", "Dem"],
@@ -1169,6 +1243,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Підмет речення → Der Anwalt.",
                     },
                     {
+                        "id": "articles_four_cases_loop_02",
                         "prompt": "Ich frage ___ Anwalt um Hilfe.",
                         "answer": "den",
                         "choices": ["den", "dem", "der"],
@@ -1176,6 +1251,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Прямий додаток → den Anwalt.",
                     },
                     {
+                        "id": "articles_four_cases_loop_03",
                         "prompt": "Ich spreche mit ___ Anwalt.",
                         "answer": "dem",
                         "choices": ["dem", "den", "des"],
@@ -1183,6 +1259,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Після mit → mit dem Anwalt.",
                     },
                     {
+                        "id": "articles_four_cases_loop_04",
                         "prompt": "Dank der Hilfe ___ Anwalts musste ich keine Strafe zahlen.",
                         "answer": "des",
                         "choices": ["des", "dem", "den"],
@@ -1197,6 +1274,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Живі блоки з твого словника: zu einem günstigen Preis, auf mein sauberes Kleid, eine hohe Strafe.",
                 "items": [
                     {
+                        "id": "articles_adj_endings_01",
                         "prompt": "Wir haben die Sachen zu einem ___ (günstig) Preis gekauft.",
                         "answer": "günstigen",
                         "choices": ["günstigen", "günstiger", "günstigem"],
@@ -1204,6 +1282,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Золоте правило: у Dativ після будь-якого артикля прикметник ЗАВЖДИ закінчується на -en!",
                     },
                     {
+                        "id": "articles_adj_endings_02",
                         "prompt": "Ich habe Soße auf mein ___ (sauber) Kleid verschüttet.",
                         "answer": "sauberes",
                         "choices": ["sauberes", "sauberen", "saubere"],
@@ -1218,6 +1297,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "За підказками суфіксів і форм віднови рід іменника зі свого словника.",
                 "items": [
                     {
+                        "id": "articles_gender_detective_01",
                         "prompt": "Суфікси -ung, -heit, -keit (Wohnung, Bewerbung, Heizung, Wahrheit, Sehenswürdigkeit) завжди мають артикль: ___",
                         "answer": "die",
                         "choices": ["die", "der", "das"],
@@ -1226,6 +1306,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "100% правило без винятків: -ung, -heit, -keit, -schaft, -tion, -ei → завжди die!",
                     },
                     {
+                        "id": "articles_gender_detective_02",
                         "prompt": "Субстантивовані дієслова-процеси (Frühstück, Mittagessen, Aufräumen, Leben) мають артикль: ___",
                         "answer": "das",
                         "choices": ["das", "der", "die"],
@@ -1249,6 +1330,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Сильні дієслова стану (Wo? + Dat) проти слабких дієслів переміщення (Wohin? + Akk).",
                 "items": [
                     {
+                        "id": "wechsel_pos_verbs_01",
                         "prompt": "Das Geschirr ___ (stehen) schon sauber im Schrank.",
                         "answer": "steht",
                         "choices": ["steht", "stellt", "steckt"],
@@ -1256,6 +1338,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Де? — im (= in dem, Dativ) Schrank → дієслово стану stehen.",
                     },
                     {
+                        "id": "wechsel_pos_verbs_02",
                         "prompt": "Wohin hast du meine Schere ___ (legen, Partizip II)?",
                         "answer": "gelegt",
                         "choices": ["gelegt", "gelegen", "gestellt"],
@@ -1270,6 +1353,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Прослідкуй перехід Akkusativ → Dativ на одному предметі.",
                 "items": [
                     {
+                        "id": "wechsel_action_result_01",
                         "prompt": "Ich hänge meine Kleidung in ___ Schrank (der Schrank).",
                         "answer": "den",
                         "choices": ["den", "dem", "der"],
@@ -1277,6 +1361,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Wohin? → in den Schrank.",
                     },
                     {
+                        "id": "wechsel_action_result_02",
                         "prompt": "Jetzt hängt meine Kleidung ___ Schrank (der Schrank).",
                         "answer": "im",
                         "choices": ["im", "ins", "in den"],
@@ -1291,6 +1376,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Живі скорочення, якими розмовляють носії.",
                 "items": [
                     {
+                        "id": "wechsel_contractions_01",
                         "prompt": "Am Wochenende gehen wir zusammen ___ Schwimmbad (das Schwimmbad).",
                         "answer": "ins",
                         "choices": ["ins", "im", "zum"],
@@ -1298,6 +1384,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "in + das (Akkusativ напрямку для середнього роду) = ins!",
                     },
                     {
+                        "id": "wechsel_contractions_02",
                         "prompt": "Im Urlaub lagen wir jeden Tag ruhig ___ Meer (das Meer).",
                         "answer": "am",
                         "choices": ["am", "ans", "im"],
@@ -1312,6 +1399,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Ampel, Kreuzung, Haltestelle, links/rechts abbiegen, geradeaus.",
                 "items": [
                     {
+                        "id": "wechsel_city_nav_01",
                         "prompt": "Gehen Sie immer geradeaus und biegen Sie ___ der zweiten Kreuzung links ab!",
                         "answer": "an",
                         "choices": ["an", "auf", "nach"],
@@ -1326,6 +1414,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Спеціальні випадки просторових прийменників.",
                 "items": [
                     {
+                        "id": "wechsel_locations_countries_01",
                         "prompt": "Дім: Ich bin jetzt ___ Hause (вдома), aber mein Freund geht erst spät ___ Hause (додому).",
                         "answer": "zu / nach",
                         "choices": ["zu / nach", "nach / zu", "in / in"],
@@ -1333,6 +1422,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Wo? → zu Hause. Wohin? → nach Hause!",
                     },
                     {
+                        "id": "wechsel_locations_countries_02",
                         "prompt": "Люди й лікарі (Wo? / Wohin?): Wir übernachten ___ meinen Schwiegereltern, und morgen gehe ich ___ Anwalt.",
                         "answer": "bei / zum",
                         "choices": ["bei / zum", "in / in den", "zu / beim"],
@@ -1355,6 +1445,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Рамка відокремлюваного префікса в головному реченні.",
                 "items": [
                     {
+                        "id": "prefixes_split_or_not_01",
                         "prompt": "losfahren: Unser Bus ___ pünktlich um sieben Uhr ___.",
                         "answer": "fährt ... los",
                         "choices": ["fährt ... los", "losfährt ... —", "fahrt ... los"],
@@ -1362,6 +1453,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "los- завжди наголошений і відокремлюваний: der Bus fährt ... los.",
                     },
                     {
+                        "id": "prefixes_split_or_not_02",
                         "prompt": "verlassen: Er ___ das Haus heute sehr früh.",
                         "answer": "verlässt",
                         "choices": ["verlässt", "lässt ... ver", "verlasst"],
@@ -1376,6 +1468,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Всередину (auf-ge-räumt) vs взагалі без ge- (verstanden, übernachtet, telefoniert).",
                 "items": [
                     {
+                        "id": "prefixes_perfekt_ge_01",
                         "prompt": "aufräumen: Ich habe mein Zimmer schon komplett ___.",
                         "answer": "aufgeräumt",
                         "choices": ["aufgeräumt", "geaufräumt", "aufräumt"],
@@ -1383,6 +1476,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "У відокремлюваних дієсловах ge- стає МІЖ префіксом і коренем: auf + ge + räumt!",
                     },
                     {
+                        "id": "prefixes_perfekt_ge_02",
                         "prompt": "verschütten: Wer hat das Wasser auf dem Tisch ___?",
                         "answer": "verschüttet",
                         "choices": ["verschüttet", "geverschüttet", "verschütten"],
@@ -1390,6 +1484,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "З невідокремлюваним префіксом ver- префікс ge- НЕ додається: hat verschüttet!",
                     },
                     {
+                        "id": "prefixes_perfekt_ge_03",
                         "prompt": "sich anstellen: Am Flughafen haben wir uns lange ___.",
                         "answer": "angestellt",
                         "choices": ["angestellt", "geanstellt", "angestanden"],
@@ -1404,6 +1499,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Після weil / dass / wenn / bevor відокремлюваний префікс знову пишеться разом із дієсловом!",
                 "items": [
                     {
+                        "id": "prefixes_glue_back_01",
                         "prompt": "Ich mache die Heizung aus. → Vergiss nicht, dass du vor dem Urlaub die Heizung ___!",
                         "answer": "ausmachst",
                         "choices": ["ausmachst", "machst aus", "ausmachen"],
@@ -1418,6 +1514,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Точний вибір префікса для дверей/вікон проти світла/техніки.",
                 "items": [
                     {
+                        "id": "prefixes_machen_quartet_01",
                         "prompt": "Draußen auf der Straße ist viel Lärm! Mach bitte sofort das Fenster ___!",
                         "answer": "zu",
                         "choices": ["zu", "aus", "ab"],
@@ -1425,6 +1522,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Зачинити вікно/двері = zumachen (а вимкнути прилад/світло = ausmachen!).",
                     },
                     {
+                        "id": "prefixes_machen_quartet_02",
                         "prompt": "Es ist schon ganz dunkel im Zimmer. Kannst du bitte das Licht ___?",
                         "answer": "anmachen",
                         "choices": ["anmachen", "aufmachen", "losmachen"],
@@ -1439,6 +1537,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Короткі живі команди: дієслово на 1-му місці, префікс — у кінці!",
                 "items": [
                     {
+                        "id": "prefixes_imperativ_prefix_01",
                         "prompt": "abholen: ___ mich bitte um 19 Uhr am Bahnhof ___!",
                         "answer": "Hol ... ab",
                         "choices": ["Hol ... ab", "Abhol ... —", "Holst ... ab"],
@@ -1461,6 +1560,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "ich → mich, du → dich, er/sie/es/Sie → sich, wir → uns, ihr → euch.",
                 "items": [
                     {
+                        "id": "reflexive_refl_pronouns_01",
                         "prompt": "sich beeilen: Wenn ich ___ nicht beeile, komme ich zu spät zur Arbeit.",
                         "answer": "mich",
                         "choices": ["mich", "sich", "mir"],
@@ -1468,6 +1568,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "В українській «-ся» не змінюється, а в німецькій для ich обов'язково mich!",
                     },
                     {
+                        "id": "reflexive_refl_pronouns_02",
                         "prompt": "sich ausruhen: Nach der langen Geschäftsreise müssen wir ___ gut ausruhen.",
                         "answer": "uns",
                         "choices": ["uns", "sich", "euch"],
@@ -1475,6 +1576,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Для wir → uns!",
                     },
                     {
+                        "id": "reflexive_refl_pronouns_03",
                         "prompt": "sich ärgern: Warum ärgerst du ___ so sehr über diesen kleinen Fehler?",
                         "answer": "dich",
                         "choices": ["dich", "dir", "sich"],
@@ -1489,6 +1591,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Одразу після змінюваного дієслова (або одразу після займенника-підмета при інверсії!).",
                 "items": [
                     {
+                        "id": "reflexive_refl_position_01",
                         "prompt": "Wegen des Staus haben ___ ___ leider verspätet. (ми запізнилися)",
                         "answer": "wir uns",
                         "choices": ["wir uns", "uns wir", "wir sich"],
@@ -1496,6 +1599,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Коли підмет — займенник (wir), він притискається до дієслова першим, а зворотний займенник іде одразу за ним: haben wir uns verspätet.",
                     },
                     {
+                        "id": "reflexive_refl_position_02",
                         "prompt": "Gestern hat ___ ___ beim Sport verletzt. (мій друг поранився)",
                         "answer": "sich mein Freund",
                         "choices": ["sich mein Freund", "mein Freund sich", "ihn mein Freund"],
@@ -1510,6 +1614,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Якщо додається конкретна частина тіла чи одяг у Akkusativ — зворотний займенник переходить у Dativ (mir / dir)!",
                 "items": [
                     {
+                        "id": "reflexive_akk_vs_dat_refl_01",
                         "prompt": "Jeden Morgen dusche und wasche ich ___.",
                         "answer": "mich",
                         "choices": ["mich", "mir", "sich"],
@@ -1517,6 +1622,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Немає іншого прямого додатка → Akkusativ: ich wasche mich.",
                     },
                     {
+                        "id": "reflexive_akk_vs_dat_refl_02",
                         "prompt": "Vor dem Mittagessen wasche ich ___ gründlich die Hände.",
                         "answer": "mir",
                         "choices": ["mir", "mich", "meine"],
@@ -1531,6 +1637,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Збери живий сюжет зі своїх дієслів догляду та зборів.",
                 "items": [
                     {
+                        "id": "reflexive_morning_chain_01",
                         "prompt": "Nach dem Duschen trockne ich mich ___ und ziehe mich schnell ___.",
                         "answer": "ab ... an",
                         "choices": ["ab ... an", "aus ... auf", "an ... aus"],
@@ -1545,6 +1652,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "sich treffen, sich verabreden, sich streiten, sich kennenlernen, sich verabschieden.",
                 "items": [
                     {
+                        "id": "reflexive_reciprocal_verbs_01",
                         "prompt": "sich verabreden: Wir haben ___ für morgen Abend vor dem Museum verabredet.",
                         "answer": "uns",
                         "choices": ["uns", "sich", "einander"],
@@ -1552,6 +1660,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sich verabreden (mit + Dat, für + час) → wir haben uns verabredet.",
                     },
                     {
+                        "id": "reflexive_reciprocal_verbs_02",
                         "prompt": "sich streiten: Warum streitet ihr ___ immer wegen solcher Kleinigkeiten?",
                         "answer": "euch",
                         "choices": ["euch", "sich", "uns"],
@@ -1574,6 +1683,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Вибір правильної форми особового займенника після дієслів і прийменників (er → ihn / ihm, sie → sie / ihr, ich → mich / mir).",
                 "items": [
                     {
+                        "id": "pronouns_personal_akk_dat_01",
                         "prompt": "Im Urlaub habe ich immer nur an ___ (du) gedacht.",
                         "answer": "dich",
                         "choices": ["dich", "dir", "du"],
@@ -1581,6 +1691,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "denken an + Akkusativ → du переходить у dich!",
                     },
                     {
+                        "id": "pronouns_personal_akk_dat_02",
                         "prompt": "An ___ (er) kann ich mich leider nicht mehr erinnern.",
                         "answer": "ihn",
                         "choices": ["ihn", "ihm", "er"],
@@ -1588,6 +1699,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sich erinnern an + Akkusativ → er переходить в ihn!",
                     },
                     {
+                        "id": "pronouns_personal_akk_dat_03",
                         "prompt": "Niemand hat ___ (er) zu seinem Geburtstag gratuliert.",
                         "answer": "ihm",
                         "choices": ["ihm", "ihn", "er"],
@@ -1595,6 +1707,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "gratulieren + Dativ → er переходить в ihm!",
                     },
                     {
+                        "id": "pronouns_personal_akk_dat_04",
                         "prompt": "Mit ___ (sie — вона) möchte ich mich gerne mal verabreden.",
                         "answer": "ihr",
                         "choices": ["ihr", "sie", "ihm"],
@@ -1602,6 +1715,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "mit + Dativ → sie (вона) переходить в ihr!",
                     },
                     {
+                        "id": "pronouns_personal_akk_dat_05",
                         "prompt": "Der Sohn hat sich bei ___ (sie — вона) über seinen Vater beschwert.",
                         "answer": "ihr",
                         "choices": ["ihr", "sie", "ihnen"],
@@ -1616,6 +1730,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Присвійний займенник отримує ті самі закінчення, що й неозначений артикль (ein/einen/einem/einer).",
                 "items": [
                     {
+                        "id": "pronouns_possessive_endings_01",
                         "prompt": "Ich habe ___ (mein) Schlüssel (der Schlüssel) zu Hause vergessen.",
                         "answer": "meinen",
                         "choices": ["meinen", "mein", "meinem"],
@@ -1623,6 +1738,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Чоловічий рід в Akkusativ завжди додає -en: mein → meinen Schlüssel.",
                     },
                     {
+                        "id": "pronouns_possessive_endings_02",
                         "prompt": "Wir müssen uns bei ihm für ___ (sein) Hilfe (die Hilfe) bedanken.",
                         "answer": "seine",
                         "choices": ["seine", "seinen", "seiner"],
@@ -1630,6 +1746,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "für + Akkusativ: жіночий рід (die Hilfe) → seine Hilfe.",
                     },
                     {
+                        "id": "pronouns_possessive_endings_03",
                         "prompt": "Er sollte unbedingt etwas an ___ (sein) Aussehen (das Aussehen) ändern.",
                         "answer": "seinem",
                         "choices": ["seinem", "seinen", "sein"],
@@ -1637,6 +1754,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "an + Dativ (Wo? / у чому?), середній рід: das Aussehen → an seinem Aussehen.",
                     },
                     {
+                        "id": "pronouns_possessive_endings_04",
                         "prompt": "Der Sohn hat sich bei ___ (sein) Mutter (die Mutter) beschwert.",
                         "answer": "seiner",
                         "choices": ["seiner", "seine", "seinem"],
@@ -1644,6 +1762,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "bei + Dativ, жіночий рід: die Mutter → bei seiner Mutter.",
                     },
                     {
+                        "id": "pronouns_possessive_endings_05",
                         "prompt": "Warum hat er uns nicht zu ___ (sein) Party (die Party) eingeladen?",
                         "answer": "seiner",
                         "choices": ["seiner", "seine", "seinem"],
@@ -1658,6 +1777,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Повний набір форм зворотних дієслів із твого списку Präpositional-Ergänzungen.",
                 "items": [
                     {
+                        "id": "pronouns_reflexive_forms_01",
                         "prompt": "Jetzt muss ich ___ von den Strapazen erholen.",
                         "answer": "mich",
                         "choices": ["mich", "mir", "sich"],
@@ -1665,6 +1785,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "ich → mich.",
                     },
                     {
+                        "id": "pronouns_reflexive_forms_02",
                         "prompt": "Worauf habt ihr ___ mit dem Vorstand geeinigt?",
                         "answer": "euch",
                         "choices": ["euch", "sich", "uns"],
@@ -1672,6 +1793,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "ihr → euch.",
                     },
                     {
+                        "id": "pronouns_reflexive_forms_03",
                         "prompt": "Zuerst solltet ihr ___ über euer Urlaubsland informieren.",
                         "answer": "euch",
                         "choices": ["euch", "uns", "sich"],
@@ -1679,6 +1801,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "ihr → euch (і присвійний «вашої» → euer Urlaubsland!).",
                     },
                     {
+                        "id": "pronouns_reflexive_forms_04",
                         "prompt": "Bitte beeil ___ mit deinen Hausaufgaben!",
                         "answer": "dich",
                         "choices": ["dich", "dir", "sich"],
@@ -1693,6 +1816,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Живі фрази з твого PDF, де в одному реченні працюють одразу 2–3 типи займенників!",
                 "items": [
                     {
+                        "id": "pronouns_pronoun_mix_rektion_01",
                         "prompt": "Der Sohn hat ___ bei ___ (вона) über seinen Vater beschwert.",
                         "answer": "sich / ihr",
                         "choices": ["sich / ihr", "sich / sie", "ihn / ihr"],
@@ -1700,6 +1824,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "Зворотний er → sich; bei + Dativ (sie) → ihr; über + Akk (der Vater) → seinen Vater!",
                     },
                     {
+                        "id": "pronouns_pronoun_mix_rektion_02",
                         "prompt": "Wir müssen ___ bei ___ (він) für seine Hilfe bedanken.",
                         "answer": "uns / ihm",
                         "choices": ["uns / ihm", "sich / ihm", "uns / ihn"],
@@ -1707,6 +1832,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "wir → uns; bei + Dativ (er) → ihm; für + Akk (die Hilfe) → seine Hilfe.",
                     },
                     {
+                        "id": "pronouns_pronoun_mix_rektion_03",
                         "prompt": "Auf ___ (ти) kann man ___ wenigstens verlassen.",
                         "answer": "dich / sich",
                         "choices": ["dich / sich", "dir / sich", "dich / dich"],
@@ -1721,6 +1847,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                 "description": "Розрізнення випадків, коли зворотний займенник стає в Dativ (mir / dir) через наявність прямого додатка в Akkusativ.",
                 "items": [
                     {
+                        "id": "pronouns_reflexive_akk_vs_dat_pair_01",
                         "prompt": "Ich kann ___ nicht an das kalte Wetter gewöhnen.",
                         "answer": "mich",
                         "choices": ["mich", "mir", "sich"],
@@ -1728,6 +1855,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sich gewöhnen an + Akk: прямого додатка немає → ich gewöhne mich.",
                     },
                     {
+                        "id": "pronouns_reflexive_akk_vs_dat_pair_02",
                         "prompt": "Lass ___ doch etwas Zeit, wir müssen uns nicht beeilen.",
                         "answer": "dir",
                         "choices": ["dir", "dich", "deiner"],
@@ -1735,6 +1863,7 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                         "note": "sich Zeit lassen: Zeit стоїть в Akkusativ, тому «собі» (du) → Dativ: dir!",
                     },
                     {
+                        "id": "pronouns_reflexive_akk_vs_dat_pair_03",
                         "prompt": "Nach dem Kochen wasche ich ___ die Hände.",
                         "answer": "mir",
                         "choices": ["mir", "mich", "meine"],

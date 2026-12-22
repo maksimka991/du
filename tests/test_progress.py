@@ -355,3 +355,93 @@ class ProgressAndZashkvarTests(LibraryTestCase):
         radar = self.client.get("/api/radar").json()
         gram_row = next(r for r in radar["by_exercise"] if r["exercise_type"] == "grammar:strong_verbs:vowel_shift")
         self.assertIn("Сильні та неправильні дієслова", gram_row["label"])
+
+    def test_v052_single_source_mastered_explicit_ids_reviewed_only_and_audio_cache_gc(self):
+        import hashlib
+        from backend import tts_service
+        from backend.exercise_engine import migrate_legacy_grammar_keys
+        from backend.grammar_catalog import GRAMMAR_LABS
+
+        self.client.post("/api/words/sync")
+        card = self.client.get("/api/cards").json()["cards"][0]
+        hw = card["headword"]
+        norm_hw = normalize_lemma(hw)
+
+        # 1. Проходимо ВСІ вправи слова -> mastered ПЕРЕЖИВАЄ sync та status="auto" (навіть без recall_streak>=2!)
+        ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
+        for ex_key in WORD_MASTERY_EXERCISES:
+            for it in ctx.get(ex_key, []):
+                raw = it.get("headword") or it.get("answer_headword") or it.get("word_lemma") or ""
+                if normalize_lemma(raw) == norm_hw:
+                    self.client.post(
+                        "/api/exercises/attempt",
+                        json={"exercise_type": ex_key, "is_correct": True, "word_lemma": hw, "item_key": it["item_key"]},
+                    )
+        self.client.post("/api/words/sync")
+        w_after_sync = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == norm_hw][0]
+        self.assertEqual(w_after_sync["status"], "mastered")
+
+        self.client.patch(f"/api/words/{w_after_sync['id']}", json={"status": "auto"})
+        w_after_auto = [w for w in self.client.get("/api/words").json()["words"] if w["id"] == w_after_sync["id"]][0]
+        self.assertEqual(w_after_auto["status"], "mastered")
+
+        # 2. reviewed_only=True тепер включає words зі статусом mastered (і промпт-білдер його бачить)
+        known = database.get_known_vocabulary(reviewed_only=True)
+        self.assertTrue(any(normalize_lemma(k["headword"]) == norm_hw for k in known))
+
+        # 3. Усі 129 граматичних пунктів мають явний унікальний id + hash->id міграція + захист від 10-цифрового хешу
+        all_ids = [
+            it["id"]
+            for m in GRAMMAR_LABS.values()
+            for s in m["sub_exercises"]
+            for it in s["items"]
+        ]
+        self.assertEqual(len(all_ids), 129)
+        self.assertEqual(len(set(all_ids)), 129)
+
+        sample_item = GRAMMAR_LABS["strong_verbs"]["sub_exercises"][1]["items"][1]
+        old_hash = hashlib.sha1(sample_item["prompt"].strip().encode("utf-8")).hexdigest()[:10]
+        old_hash_key = f"grammar:strong_verbs:vowel_shift:{old_hash}"
+        explicit_key = f"grammar:strong_verbs:vowel_shift:{sample_item['id']}"
+        all_digit_hash_key = "grammar:strong_verbs:vowel_shift:1234567890"
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO item_progress (
+                    item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                    attempts, correct_count, fail_count, streak, needs_review, last_seen_at, next_due_at
+                ) VALUES (?, 'grammar:strong_verbs:vowel_shift', 'strong_verbs', '', '', 2, 1, 1, 1, 0, '2026-01-01T00:00:00+00:00', '2026-01-04T00:00:00+00:00')
+                """,
+                (old_hash_key,),
+            )
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO item_progress (
+                    item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                    attempts, correct_count, fail_count, streak, needs_review, last_seen_at, next_due_at
+                ) VALUES (?, 'grammar:strong_verbs:vowel_shift', 'strong_verbs', '', '', 1, 1, 0, 1, 0, '2026-01-01T00:00:00+00:00', '2026-01-04T00:00:00+00:00')
+                """,
+                (all_digit_hash_key,),
+            )
+        migrate_legacy_grammar_keys()
+        with closing(database.get_connection()) as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM item_progress WHERE item_key = ?", (old_hash_key,)).fetchone())
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM item_progress WHERE item_key = ?", (explicit_key,)).fetchone())
+            # 10-цифровий ключ НЕ сприйнято як старий індекс і НЕ видалено
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM item_progress WHERE item_key = ?", (all_digit_hash_key,)).fetchone())
+
+        # 4. cleanup_orphan_audio_files чистить і старі audio_cache-записи, не прив'язані до sentences
+        tts_service.AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        stale_mp3 = tts_service.AUDIO_DIR / "stale_cached_sent.mp3"
+        stale_mp3.write_bytes(b"1" * 512)
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO audio_cache (cache_key, text, lang, voice, rate, url, created_at) VALUES (?, 'old', 'de', 'v', '+0%', '/audio/stale_cached_sent.mp3', '2026-01-01')",
+                ("stale_cached_sent",),
+            )
+        gc_res = self.client.post("/api/audio/cleanup").json()
+        self.assertGreaterEqual(gc_res["removed_files"], 1)
+        self.assertGreaterEqual(gc_res["removed_cache_rows"], 1)
+        self.assertFalse(stale_mp3.exists())
+        with closing(database.get_connection()) as conn:
+            self.assertIsNone(conn.execute("SELECT 1 FROM audio_cache WHERE cache_key = 'stale_cached_sent'").fetchone())

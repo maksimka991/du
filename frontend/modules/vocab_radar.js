@@ -200,7 +200,7 @@ window.DuApp = window.DuApp || {};
             <option value="backlog" ${w.status === "backlog" ? "selected" : ""}>⏳ У черзі</option>
             <option value="learning" ${w.status === "learning" ? "selected" : ""}>🔥 Вчу</option>
             <option value="mastered" ${w.status === "mastered" ? "selected" : ""}>✅ Знаю</option>
-            ${w.status_manual ? `<option value="auto">🔄 Авто</option>` : ""}
+            <option value="auto">🔄 Авто (скинути)</option>
           </select>
         </td>
       </tr>`

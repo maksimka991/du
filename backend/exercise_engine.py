@@ -17,6 +17,7 @@ from backend.database import (
     get_weak_items_count,
     get_weak_items_list,
     sync_auto_word_status,
+    sync_auto_word_status_if_mastered,
 )
 from contextlib import closing
 from backend.grammar_catalog import (
@@ -75,42 +76,60 @@ def _grammar_item_key(slug: str, sub_slug: str, item: dict[str, Any]) -> str:
 
 
 def migrate_legacy_grammar_keys() -> dict[str, int]:
-    """Одноразово мігрує старі індексні ключі grammar:{slug}:{sub}:{idx} у стабільні content-hash ключі."""
+    """
+    Одноразово мігрує старі індексні ключі (grammar:{slug}:{sub}:{0..999})
+    та старі sha1(prompt)[:10] hash-ключі у нові явні стабільні id-ключі без втрати прогресу.
+    """
     migrated = 0
     removed = 0
+    hash_to_new: dict[str, str] = {}
+    for slug, mod in GRAMMAR_LABS.items():
+        for sub in mod.get("sub_exercises", []):
+            for it in sub.get("items", []):
+                if not it.get("id"):
+                    continue
+                old_hash = hashlib.sha1(str(it.get("prompt") or "").strip().encode("utf-8")).hexdigest()[:10]
+                hash_to_new[f"grammar:{slug}:{sub['slug']}:{old_hash}"] = _grammar_item_key(slug, sub["slug"], it)
+
     with closing(get_connection()) as conn, conn:
         rows = conn.execute(
-            "SELECT * FROM item_progress WHERE item_key LIKE 'grammar:%'"
+            "SELECT item_key FROM item_progress WHERE item_key LIKE 'grammar:%'"
         ).fetchall()
         for r in rows:
-            parts = str(r["item_key"]).split(":")
-            if len(parts) != 4 or not parts[3].isdigit():
-                continue
-            slug, sub_slug, idx_str = parts[1], parts[2], parts[3]
-            idx = int(idx_str)
-            mod = GRAMMAR_LABS.get(slug)
+            old_key = str(r["item_key"])
             new_key = None
-            if mod:
-                for sub in mod.get("sub_exercises", []):
-                    if sub["slug"] == sub_slug and 0 <= idx < len(sub.get("items", [])):
-                        new_key = _grammar_item_key(slug, sub_slug, sub["items"][idx])
-                        break
-            if new_key:
+
+            if old_key in hash_to_new and hash_to_new[old_key] != old_key:
+                new_key = hash_to_new[old_key]
+            else:
+                parts = old_key.split(":")
+                # Захист від плутання 10-символьного all-digit хешу з числовим індексом
+                if len(parts) == 4 and parts[3].isdigit() and len(parts[3]) <= 3:
+                    slug, sub_slug, idx = parts[1], parts[2], int(parts[3])
+                    mod = GRAMMAR_LABS.get(slug)
+                    if mod:
+                        for sub in mod.get("sub_exercises", []):
+                            if sub["slug"] == sub_slug and 0 <= idx < len(sub.get("items", [])):
+                                new_key = _grammar_item_key(slug, sub_slug, sub["items"][idx])
+                                break
+                    if not new_key:
+                        conn.execute("DELETE FROM item_progress WHERE item_key = ?", (old_key,))
+                        removed += 1
+                        continue
+
+            if new_key and new_key != old_key:
                 exists_new = conn.execute(
                     "SELECT 1 FROM item_progress WHERE item_key = ?", (new_key,)
                 ).fetchone()
                 if not exists_new:
                     conn.execute(
                         "UPDATE item_progress SET item_key = ? WHERE item_key = ?",
-                        (new_key, r["item_key"]),
+                        (new_key, old_key),
                     )
                     migrated += 1
                 else:
-                    conn.execute("DELETE FROM item_progress WHERE item_key = ?", (r["item_key"],))
+                    conn.execute("DELETE FROM item_progress WHERE item_key = ?", (old_key,))
                     removed += 1
-            else:
-                conn.execute("DELETE FROM item_progress WHERE item_key = ?", (r["item_key"],))
-                removed += 1
     return {"migrated": migrated, "removed": removed}
 
 
@@ -954,8 +973,11 @@ def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str
         if sync_db_status and tot > 0:
             if entry["stage"] == "mastered":
                 sync_auto_word_status(lemma, "mastered")
-            else:
+            elif entry["stage"] in ("zashkvar", "learning"):
                 sync_auto_word_status(lemma, "learning")
+            elif entry["stage"] == "new":
+                # Не переводимо випадковий backlog у learning; оновлюємо лише вже-mastered слово (напр. коли елемент став due)
+                sync_auto_word_status_if_mastered(lemma, "learning")
 
     return word_entries
 

@@ -33,6 +33,7 @@ from backend.tts_service import (
 from backend.pack import parse_pack
 from backend.review import Rating, get_review_queue, record_review
 from backend.exercise_engine import (
+    WORD_MASTERY_EXERCISES,
     build_context_exercises,
     compute_word_mastery_map,
     format_exercise_label,
@@ -128,6 +129,7 @@ async def startup_event():
             print(f"[Startup Warning] Could not import starter pack: {e}")
     sync_master_vocabulary()
     migrate_legacy_grammar_keys()
+    compute_word_mastery_map(sync_db_status=True)
 
 
 @app.get("/api/health")
@@ -188,7 +190,10 @@ def api_get_words(
 
 @app.post("/api/words/sync")
 def api_sync_words():
-    return {"ok": True, "sync": sync_master_vocabulary()}
+    sync_res = sync_master_vocabulary()
+    migrate_legacy_grammar_keys()
+    compute_word_mastery_map(sync_db_status=True)
+    return {"ok": True, "sync": sync_res}
 
 
 @app.patch("/api/words/{word_id}")
@@ -196,6 +201,8 @@ def api_update_word(word_id: int, payload: WordStatusUpdate):
     updated = update_word_record(word_id, status=payload.status, is_favorite=payload.is_favorite)
     if not updated:
         raise HTTPException(status_code=404, detail="Слово не знайдено.")
+    if payload.status == "auto":
+        compute_word_mastery_map(sync_db_status=True)
     return {"ok": True}
 
 
@@ -293,7 +300,7 @@ def api_record_attempt(req: ExerciseAttemptRequest):
         revealed=req.revealed,
         log_error=req.log_error,
     )
-    if req.item_key.startswith("wb:") and req.word_lemma:
+    if req.exercise_type in WORD_MASTERY_EXERCISES and req.word_lemma:
         compute_word_mastery_map(sync_db_status=True)
     return {"ok": True, "item_state": item_state}
 

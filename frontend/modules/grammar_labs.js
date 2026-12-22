@@ -261,8 +261,8 @@ window.DuApp = window.DuApp || {};
     let attemptSeq = 0;
     let isSubmitting = false;
 
-    const evaluate = async (givenVal, clickedChip = null, revealOnly = false) => {
-      if ((solved && !revealOnly) || isSubmitting) return;
+    const evaluate = async (givenVal, clickedChip = null, revealOnly = false, forceRetry = false) => {
+      if ((solved && !revealOnly && !forceRetry) || isSubmitting) return;
       const ok = !revealOnly && norm(givenVal) === norm(item.answer);
       const nextStatus = ok && !revealOnly ? "passed" : "failed";
 
@@ -351,10 +351,16 @@ window.DuApp = window.DuApp || {};
         window.DuApp.refreshReviewBadge?.();
       } catch (_) {
         if (seq !== attemptSeq) return;
+        fb.querySelector(".gl-save-warn")?.remove();
         const warn = document.createElement("div");
+        warn.className = "gl-save-warn";
         warn.style.marginTop = "6px";
         warn.style.color = "#a61e1e";
-        warn.textContent = "⚠️ Не вдалося зберегти прогрес на сервері — перевір підключення.";
+        warn.innerHTML = `⚠️ Не вдалося зберегти прогрес на сервері. <button type="button" class="btn-secondary btn-sm">🔄 Повторити збереження</button>`;
+        warn.querySelector("button").addEventListener("click", () => {
+          warn.remove();
+          evaluate(givenVal, clickedChip, revealOnly, true);
+        });
         fb.appendChild(warn);
       } finally {
         if (seq === attemptSeq) {

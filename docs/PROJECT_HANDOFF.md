@@ -5,7 +5,7 @@
 - **Репозиторій:** `https://github.com/maksimka991/du` (гілка `main`)
 - **Локальний шлях:** `c:\Users\root\Documents\Project\du`
 - **Стек:** Python FastAPI + SQLite (`4-шарова БД`) + Edge-TTS + чистий HTML/CSS/JS (`window.DuApp`, без бандлерів; CI перевіряє `node --check` на всіх JS-файлах)
-- **Поточна версія:** `v0.5.1` (Повний аудит і доводка системи прогресу/зашкварів, стабільні ключі, оптимізація SQL, аудіо/MP3, a11y і збереження позиції)
+- **Поточна версія:** `v0.5.2` (Єдине джерело істини для `mastered`, явні стабільні ID для 129 граматичних пунктів, серіалізований retry у UI та GC `audio_cache`)
 
 ---
 
@@ -25,7 +25,7 @@
 
 ---
 
-## 2. Що вже реалізовано і працює (25/25 тестів + `node --check` зелені)
+## 2. Що вже реалізовано і працює (26/26 тестів + `node --check` зелені)
 
 ### А. Чиста база слів (`688` записів, жодного сміття й скопійованих речень)
 Усі файли лежать у `data/` і автоматично синхронізуються в таблицю `words` (із видаленням застарілого сміття при старті або `POST /api/words/sync`):
@@ -62,7 +62,7 @@
 - **Перемішування варіантів (`deterministicShuffle`):** усі 129 питань у `Граматиці`, 12 у `14 · Синоніми` і 6 у `3 · Колокації` перемішуються (правильна відповідь більше не сидить постійно першою).
 - **Жодних спойлерів до відповіді чи при помилці:** покомірочна перевірка в `11 · Перебудова`, `12 · Речення-близнюки` і `13 · Мікро-історії` (не затирає ввід користувача); `💡 Перша літера` у `Cloze` рахує збіг префікса; `2 · Аудіо-Cloze` ховає переклад за кнопкою; у `5`/`6` відділено фінальний `.?!` і виправлено перевірку порядку блоків; у `createUmlautBar` та мульти-інпутах умляути вставляються в активну клітинку (`mousedown.preventDefault()`).
 - **Контент-аудит `grammar_catalog.py`:** уніфіковано підказки (`3 · Колокації` очищено від різнобійних `lemma_hint`), прибрано граматичні спойлер-префікси, дати-сміття `(05.10)`/`(12.08)` тощо, виправлено фактичні суперечності у `pronouns` (`gratuliert`/`danken`, подвійні відмінки, 3-й зайвий пропуск у `pronoun_mix_rektion`), `rmx_2`, `prefixes/split_or_not#1` і `articles/gender_detective`.
-- **Автотести:** `24/24 OK` (додано `tests/test_tatoeba.py`, `tests/test_progress.py` та контрактні тести API/статусів/дедуплікації/`full_de` у `tests/test_workbench.py`).
+- **Автотести:** `26/26 OK` (додано `tests/test_tatoeba.py`, `tests/test_progress.py` та контрактні тести API/статусів/дедуплікації/`full_de` у `tests/test_workbench.py`).
 
 ### Д. Полірування UI та виправлення багів Черги 1 (v0.4.1)
 - **Нижній аудіо-док та аудіо-контролер:** док отримав кнопку згортання `▾` і компактний ярлик `🎧 Плеєр ▴` (автоматично згортається на вкладках вправ/граматики/бази/AI та на вузьких екранах); ручне натискання `🔊` коректно ставить фоновий подкаст на паузу; `Пробіл` запускає подкаст лише на вкладці «Картки».
@@ -75,14 +75,15 @@
 - **Правило засвоєння слова (`backend/exercise_engine.py`):** слово отримує статус **`✅ Засвоєно` (`mastered`)** лише коли користувач пройшов **усі доступні для нього перевірювані вправи** без активних зашкварів (і автоматично оновлює `words.status`, якщо статус не зафіксовано вручну).
 - **Розумна черга (`🧠 Спочатку зашквари`):** у `Вправи (14)` і `Граматика (10×5)` за замовчуванням спочатку показуються `🔴 Зашквари`, далі `🆕 Нові`, далі `⏰ Освіжити`, і в кінці `✅ Пройдені`. Перездав зашквар правильно → мітка одразу зникає (`✅ Пройдено`).
 - **Дашборд у «🔁 Повторити сьогодні» (`GET /api/progress/dashboard`):** 4 плитки прогресу, список зашкварів із кнопкою 1-клік **`🎯 Почати із зашквару →`** (перекидає прямо на потрібне завдання), покроковий прогрес по кожному активному слову (`X/Y вправ`), підписи інтервалів прямо на кнопках SRS (`10 хв`, `1 день`, `3 дні`), автозапуск звуку в аудіо-режимі та живий бейдж на верхній вкладці (`5 · 🔴1`).
-- **Автотести:** `25/25 OK` (додано `tests/test_progress.py`).
+- **Автотести:** `26/26 OK` (додано `tests/test_progress.py`).
 
-### Ж. Доводка `v0.5.1` (усі пункти рев'ю + виконані задачі Черги 2)
-- **Чесна перездача зашкварів (`log_error` vs `item_progress`):** у всіх 14 вправах (`exercises_workbench.js`, включно з `14 · Синоніми`) і `grammar_labs.js` правильна відповідь після помилки на тому ж екрані **одразу знімає зашквар**, не дублюючи запис у `error_log`; підказка `💡 Перша літера` помічається як `revealed=True`; миттєвий фідбек у Граматиці без затримки на мережу, блокування кнопок на час запиту й видиме попередження при помилці збереження.
-- **Усі 14 вправ у `item_progress` і `WORD_MASTERY_EXERCISES`:** `skeleton`, `mini_dialogue`, `vanishing` і `audio_zoom` включені в єдину систему прогресу й майстерності слова (кнопки самооцінки блокуються від подвійного кліку).
-- **Синхронізація, `has_focus_word` і `🔄 Авто`:** `sync_master_vocabulary()` більше не перезаписує `learning` назад у `mastered`; додано колонку `cards.has_focus_word` (короткі й довгі «Фрази з життя» без `focus_word` не забруднюють `words` та `/api/vocab`, а 3-слівний `focus_word` коректно синхронізується); Unicode-безпечна дедуплікація через `casefold()`; зашквар у вправі скидає `recall_streak` і обмежує `interval_minutes` до 1 дня; `record_review()` оновлює `words.status` при провалі/`hard`/зашкварі; пункт `🔄 Авто` одразу перераховує статус слова (`backlog`/`learning`/`mastered`); справжні `COUNT(*)` для `review_due_count` і `zashkvar_count`.
-- **Стабільні ключі + міграція та `due`-пріоритет:** усі 129 граматичних пунктів мають стабільні content-hash ключі (`sha1(prompt)`), додано одноразову міграцію `migrate_legacy_grammar_keys()` (прибирає старі індексні ключі без втрати прогресу); `deterministicShuffle` сідиться `item_key`; `_STATUS_SORT_PRIORITY = {"failed": 0, "due": 1, "new": 2, "passed": 3}`, `due` більше не рахується як `passed` (включно з `updateLocalItemProgress`).
-- **Продуктивність, аудіо, пошук і UX (Черга 2):** усунуто N+1 у `get_all_cards()`, `get_review_queue()` і `get_grammar_labs_overview()` (`GROUP BY`); пошук карток шукає і в `sentences.de/uk`; `get_known_vocabulary(reviewed_only=False)` віддає чистий словник `words`; `mp3_exporter` розрізняє `de_only` (`0.8x → 1.0x`) і `de_fast` (`1.0x`); `tts_service` оновлює `audio_cache` на кеш-хіті й має `cleanup_orphan_audio_files()` (`POST /api/audio/cleanup` + `cli.py cleanup-audio`); `tatoeba_service` URL-кодує `file:...?mode=ro`; `/api/radar` повертає повні українські назви модулів/підвправ у полі `label`; повне збереження позиції у Вправах (`activeKey` + `idxByKey`) і Граматиці (`activeSlug`/`activeSubIdx`/`activeItemIdx` з клемпінгом); `request-id` у `refreshReviewBadge()`, збереження тоглів, PiP cleanup/попередження, базовий a11y (`aria-hidden`, `aria-selected`, `Escape`, scroll/resize, `:focus-visible`, `prefers-reduced-motion`).
+### Ж. Доводка `v0.5.1`–`v0.5.2` (усі пункти рев'ю + виконані задачі Черги 2)
+- **Єдине джерело істини для `mastered` (`v0.5.2`):** `compute_word_mastery_map(sync_db_status=True)` є єдиним авторитетом для `words.status` активних слів (`sync_master_vocabulary()`, `update_word_record("auto")` і `POST /api/words/sync` використовують її ж, а не `recall_streak >= 2`); статус `mastered` переживає `sync`, `auto` і перезапуск, нечіпаний `backlog` не смикається; `get_known_vocabulary(reviewed_only=True)` (для промпт-білдера) тепер бачить і `words WHERE status = 'mastered'`.
+- **12 активних типів вправ у `WORD_MASTERY_EXERCISES` (`14` відстежуються в `item_progress`):** `cloze_grammar`, `cloze_audio`, `triple_context`, `order_full`, `order_clause`, `cloze_collocation`, `vanishing`, `skeleton`, `audio_zoom`, `mini_dialogue`, `context_remix`, `minimal_pairs` (статичні `story_pack` і `synonyms_nuance` також логуються в `item_progress`, але не прив'язані до конкретних карток).
+- **Явні стабільні ID граматики:** усі **129/129** пунктів у `backend/grammar_catalog.py` отримали незмінне поле `id`; `migrate_legacy_grammar_keys()` безпечно мігрує і старі індекси (`len <= 3`), і попередні `sha1`-хеші у нові `id`-ключі (не зачіпаючи 10-цифрові хеші).
+- **Надійність UI, retry і Cloze-підказка:** у `exercises_workbench.js` додано серіалізовану чергу `attemptQueue`, прапорці ставляться лише після `res.ok`, при мережевій помилці показується кнопка **`🔄 Повторити`** (і в `grammar_labs.js` теж); `Cloze` після `💡 Перша літера` чесно показує синій `.wb-input-revealed` і підпис «із підказкою — зараховано до повтору без підказки» (без суперечності з бекендом); `<option value="auto">🔄 Авто (скинути)</option>` завжди видимий у «Базі слів»; `jumpToItem()` зберігає позицію в `localStorage`.
+- **Аудіо/GC, `has_focus_word` та продуктивність:** `cleanup_orphan_audio_files()` тепер чистить не лише файли, не прив'язані до `sentences`, а й застарілі рядки `audio_cache`; `cards.has_focus_word` отримав backfill для старих «Фраз з життя» без фокусного слова і оновлення при повторній вставці дубліката з `focus_word`; `api_record_attempt` викликає `compute_word_mastery_map(sync_db_status=True)` лише для `exercise_type in WORD_MASTERY_EXERCISES`; у `loadReview()` явно пишеться `показано перші 50 із N`, якщо черга обрізана лімітом.
+- **Продуктивність/UX із `v0.5.1`:** усунуто N+1 у `get_all_cards()`, `get_review_queue()` і `get_grammar_labs_overview()` (`GROUP BY`); пошук карток шукає і в `sentences.de/uk`; `mp3_exporter` розрізняє `de_only` (`0.8x → 1.0x`) і `de_fast` (`1.0x`); `tatoeba_service` URL-кодує `file:...?mode=ro`; `/api/radar` повертає повні українські назви модулів/підвправ; збереження тоглів, PiP cleanup/попередження, базовий a11y (`aria-hidden`, `aria-selected`, `Escape`, scroll/resize, `:focus-visible`, `prefers-reduced-motion`).
 
 ---
 
@@ -119,7 +120,7 @@ python -m uvicorn backend.app:app --host 127.0.0.1 --port 8000
 # Збірка / оновлення офлайн-бази Tatoeba (SQLite FTS5, ≤ B1, зберігається у .du-data/tatoeba.db)
 python scripts/import_tatoeba.py
 
-# Повний прогін автотестів (має бути 25/25 OK)
+# Повний прогін автотестів (має бути 26/26 OK)
 python -m unittest discover -s tests -v
 
 # Перевірка синтаксису фронтенду (як у GitHub Actions CI)

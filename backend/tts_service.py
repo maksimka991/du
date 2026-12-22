@@ -142,19 +142,27 @@ async def generate_missing_audio_all(force: bool = False, *, sentence_ids: list[
 
 
 def cleanup_orphan_audio_files() -> dict:
-    """Видаляє MP3-файли, які більше не прив'язані до жодного речення або запису audio_cache."""
+    """
+    Видаляє MP3-файли, які більше не прив'язані до жодного речення у sentences,
+    а також чистить відповідні застарілі рядки у таблиці audio_cache.
+    """
     prepare_storage()
     referenced: set[str] = set()
-    with closing(get_connection()) as conn:
+    with closing(get_connection()) as conn, conn:
         for row in conn.execute("SELECT audio_de_normal, audio_de_slow, audio_uk FROM sentences").fetchall():
             for col in ("audio_de_normal", "audio_de_slow", "audio_uk"):
                 val = row[col] or ""
                 if val:
                     referenced.add(val.rsplit("/", 1)[-1])
-        for row in conn.execute("SELECT url FROM audio_cache").fetchall():
-            val = row["url"] or ""
-            if val:
-                referenced.add(val.rsplit("/", 1)[-1])
+        # Чистимо застарілі рядки audio_cache, на які не посилається жодне речення
+        cache_rows = conn.execute("SELECT cache_key, url FROM audio_cache").fetchall()
+        stale_keys = [
+            (r["cache_key"],)
+            for r in cache_rows
+            if (r["url"] or "").rsplit("/", 1)[-1] not in referenced
+        ]
+        if stale_keys:
+            conn.executemany("DELETE FROM audio_cache WHERE cache_key = ?", stale_keys)
 
     removed = 0
     freed_bytes = 0
@@ -167,4 +175,4 @@ def cleanup_orphan_audio_files() -> dict:
                     removed += 1
                 except OSError:
                     pass
-    return {"removed_files": removed, "freed_kb": round(freed_bytes / 1024, 1)}
+    return {"removed_files": removed, "removed_cache_rows": len(stale_keys), "freed_kb": round(freed_bytes / 1024, 1)}

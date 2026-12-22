@@ -1691,8 +1691,12 @@ async function loadReview(focus = false) {
   refresh.classList.add("hidden");
   status.textContent = "Завантажуємо чергу…";
   showReviewPrompt();
-  refreshReviewBadge().then((dash) => {
-    if (dash) renderProgressDashboard(dash);
+  let latestDash = null;
+  refreshReviewBadge().then((d) => {
+    if (d) {
+      latestDash = d;
+      renderProgressDashboard(d);
+    }
   });
   try {
     const response = await fetch("/api/review/queue", { cache: "no-store" });
@@ -1700,8 +1704,12 @@ async function loadReview(focus = false) {
     const { queue } = await response.json();
     if (request !== review.request) return;
     review.current = queue[0] ?? null;
+    const totalDueText =
+      latestDash && latestDash.review_due_count > queue.length
+        ? `показано перші ${queue.length} із ${latestDash.review_due_count}`
+        : `${queue.length}`;
     status.textContent = review.current
-      ? `У черзі залишилось: ${queue.length}. Пригадайте зміст речення.`
+      ? `У черзі залишилось: ${totalDueText}. Пригадайте зміст речення.`
       : "✅ Усі картки на сьогодні повторено!";
     showReviewPrompt(focus);
   } catch (_) {
