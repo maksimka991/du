@@ -1,9 +1,9 @@
 from pathlib import Path
-from typing import Dict, Any, Optional, List
+from typing import Dict, Any, Optional, List, Literal
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.database import (
     init_db,
@@ -33,8 +33,10 @@ from backend.pack import parse_pack
 from backend.review import Rating, get_review_queue, record_review
 from backend.exercise_engine import (
     build_context_exercises,
+    compute_word_mastery_map,
     get_grammar_labs_overview,
     get_grammar_lab_detail,
+    get_progress_dashboard,
 )
 from backend.mp3_exporter import build_mp3_lesson
 from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
@@ -57,20 +59,20 @@ async def disable_static_cache(request: Request, call_next):
 
 
 class CardStatusUpdate(BaseModel):
-    mastery_level: Optional[int] = None
-    is_favorite: Optional[int] = None
+    mastery_level: Optional[int] = Field(None, ge=0, le=5)
+    is_favorite: Optional[int] = Field(None, ge=0, le=1)
 
 
 class WordStatusUpdate(BaseModel):
-    status: Optional[str] = None
-    is_favorite: Optional[int] = None
+    status: Optional[Literal["backlog", "learning", "mastered"]] = None
+    is_favorite: Optional[int] = Field(None, ge=0, le=1)
 
 
 class LivePhraseRequest(BaseModel):
-    de: str
-    uk: str
-    focus_word: str = ""
-    note: str = ""
+    de: str = Field(..., min_length=1, max_length=500)
+    uk: str = Field(..., min_length=1, max_length=500)
+    focus_word: str = Field("", max_length=120)
+    note: str = Field("", max_length=500)
     generate_tts: bool = True
 
 
@@ -80,6 +82,8 @@ class ExerciseAttemptRequest(BaseModel):
     module_slug: str = ""
     word_lemma: str = ""
     grammar_tag: str = ""
+    item_key: str = ""
+    revealed: bool = False
 
 
 class PromptBuildRequest(BaseModel):
@@ -96,8 +100,8 @@ class PackImportRequest(BaseModel):
 
 
 class OnDemandTTSRequest(BaseModel):
-    text: str
-    lang: str = "de"
+    text: str = Field(..., min_length=1, max_length=1000)
+    lang: Literal["de", "uk"] = "de"
     slow: bool = False
     clean_lemma: bool = False
 
@@ -119,6 +123,11 @@ async def startup_event():
         except Exception as e:
             print(f"[Startup Warning] Could not import starter pack: {e}")
     sync_master_vocabulary()
+
+
+@app.get("/api/health")
+def api_health():
+    return {"ok": True}
 
 
 @app.get("/api/cards")
@@ -151,13 +160,25 @@ def api_get_words(
     source_list: Optional[str] = Query(None),
     search: Optional[str] = Query(None),
 ):
-    return get_dictionary_words(
+    data = get_dictionary_words(
         pos=pos,
         status=status,
         module_slug=module_slug,
         source_list=source_list,
         search=search,
     )
+    mastery_map = compute_word_mastery_map(sync_db_status=False)
+    for w in data["words"]:
+        m = mastery_map.get(w["lemma"])
+        if m and m["total_items"] > 0:
+            w["exercise_mastery"] = {
+                "passed_items": m["passed_items"],
+                "total_items": m["total_items"],
+                "failed_items": m["failed_items"],
+                "stage": m["stage"],
+                "first_fail": m["first_fail"],
+            }
+    return data
 
 
 @app.post("/api/words/sync")
@@ -167,7 +188,9 @@ def api_sync_words():
 
 @app.patch("/api/words/{word_id}")
 def api_update_word(word_id: int, payload: WordStatusUpdate):
-    update_word_record(word_id, status=payload.status, is_favorite=payload.is_favorite)
+    updated = update_word_record(word_id, status=payload.status, is_favorite=payload.is_favorite)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Слово не знайдено.")
     return {"ok": True}
 
 
@@ -226,7 +249,7 @@ async def api_add_live_phrase(req: LivePhraseRequest):
         raise HTTPException(status_code=400, detail="Введіть німецьке речення та переклад.")
     res = add_live_phrase(req.de, req.uk, focus_word=req.focus_word, note=req.note)
     tts_stats = {"generated": 0, "failed": 0}
-    if req.generate_tts:
+    if req.generate_tts and not res.get("duplicate"):
         tts_stats = await generate_missing_audio_all(sentence_ids=[res["sentence_id"]])
     return {"ok": True, "result": res, "tts": tts_stats}
 
@@ -235,8 +258,9 @@ async def api_add_live_phrase(req: LivePhraseRequest):
 def api_context_exercises(
     category: Optional[str] = Query(None),
     ladder: bool = Query(False),
+    smart: bool = Query(True),
 ):
-    return build_context_exercises(category=category, ladder=ladder)
+    return build_context_exercises(category=category, ladder=ladder, smart_sort=smart)
 
 
 @app.get("/api/grammar/modules")
@@ -245,8 +269,8 @@ def api_grammar_modules():
 
 
 @app.get("/api/grammar/modules/{slug}")
-def api_grammar_module_detail(slug: str):
-    detail = get_grammar_lab_detail(slug)
+def api_grammar_module_detail(slug: str, smart: bool = Query(True)):
+    detail = get_grammar_lab_detail(slug, smart_sort=smart)
     if not detail:
         raise HTTPException(status_code=404, detail="Граматичний розділ не знайдено.")
     return detail
@@ -254,14 +278,23 @@ def api_grammar_module_detail(slug: str):
 
 @app.post("/api/exercises/attempt")
 def api_record_attempt(req: ExerciseAttemptRequest):
-    record_exercise_attempt(
+    item_state = record_exercise_attempt(
         exercise_type=req.exercise_type,
         is_correct=req.is_correct,
         module_slug=req.module_slug,
         word_lemma=req.word_lemma,
         grammar_tag=req.grammar_tag,
+        item_key=req.item_key,
+        revealed=req.revealed,
     )
-    return {"ok": True}
+    if req.item_key.startswith("wb:") or req.word_lemma:
+        compute_word_mastery_map(sync_db_status=True)
+    return {"ok": True, "item_state": item_state}
+
+
+@app.get("/api/progress/dashboard")
+def api_progress_dashboard():
+    return get_progress_dashboard()
 
 
 @app.get("/api/radar")
@@ -271,9 +304,9 @@ def api_get_radar():
 
 @app.get("/api/export-mp3")
 def api_export_mp3(
-    pattern: str = Query("random_word_3"),
+    pattern: Literal["random_word_3", "recall", "immersion", "de_only", "de_fast"] = Query("random_word_3"),
     category: Optional[str] = Query(None),
-    pause: float = Query(1.8),
+    pause: float = Query(1.8, ge=0.5, le=10.0),
 ):
     mp3_bytes = build_mp3_lesson(pattern=pattern, category=category, pause_sec=pause)
     if not mp3_bytes:
@@ -306,11 +339,13 @@ def api_record_review(card_id: int, req: ReviewRequest):
 
 @app.patch("/api/cards/{card_id}")
 def api_update_card(card_id: int, payload: CardStatusUpdate):
-    update_card_status(
+    updated = update_card_status(
         card_id=card_id,
         mastery_level=payload.mastery_level,
         is_favorite=payload.is_favorite,
     )
+    if not updated:
+        raise HTTPException(status_code=404, detail="Картку не знайдено.")
     return {"ok": True}
 
 
@@ -375,7 +410,7 @@ def api_build_prompt(req: PromptBuildRequest):
 1. Для кожного цільового слова створи окрему картку (`cards`) з 3 реченнями прогресивної складності:
    - `"просте"` (A1–A2): 4–7 слів, прямий або питальний порядок слів, базова форма (Nominativ або базовий Präsens).
    - `"середнє"` (A2–B1): зміна форми слова (Akkusativ / Dativ / множина) та обов'язкова рамкова конструкція речення (Satzklammer: Perfekt `haben/sein ... Partizip II`, Präteritum або модальне дієслово).
-   - `"складніше"` (B1–B2): складнопідрядне речення зі сполучником (`damit`, `weil`, `obwohl`, `wenn`, `dass`) або інфінітивним зворотом (`um ... zu`), де дієслово стоїть у кінці, або подвійне керування (`Dativ + Akkusativ`).
+   - `"складніше"` (B1, стеля — НЕ вище B1): природне щоденне складнопідрядне речення зі сполучником (`damit`, `weil`, `obwohl`, `wenn`, `dass`) або інфінітивним зворотом (`um ... zu`), де дієслово стоїть у кінці, або подвійне керування (`Dativ + Akkusativ`). Без канцеляризмів і літературного B2/C1!
 2. ЗОЛОТЕ ПРАВИЛО ПЕРЕХРЕСНИХ РЕЧЕНЬ (Cross-Pollination): обов'язково роби перехресні речення зі слів із словника користувача! Кожне згенероване речення для цільового слова має одночасно включати ще 2–4 слова з поточного списку або з активного словника користувача.
 3. У полі `complexity_notes` напиши 2–3 конкретні пункти розбору (Satzklammer, відмінок, керування).
 4. У полі `tokens` розбери важливі слова в реченні:
@@ -410,10 +445,13 @@ async def api_generate_audio(force: bool = False):
 
 @app.post("/api/tts")
 async def api_tts_single(req: OnDemandTTSRequest):
+    clean_text = req.text.strip()
+    if not clean_text:
+        raise HTTPException(status_code=400, detail="Порожній текст для озвучки.")
     voice = VOICE_DE_MALE if req.lang == "de" else VOICE_UK
     rate = "-22%" if req.slow else "+0%"
     try:
-        url = await synthesize_text(req.text, voice=voice, rate=rate, clean_lemma=req.clean_lemma)
+        url = await synthesize_text(clean_text, voice=voice, rate=rate, clean_lemma=req.clean_lemma)
         return {"ok": True, "url": url}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

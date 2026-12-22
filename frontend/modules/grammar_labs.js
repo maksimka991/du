@@ -1,5 +1,5 @@
 /* ==========================================================================
-   МОДУЛЬ 2: ГРАМАТИЧНІ РОЗДІЛИ (9 тем × 5 підвкладок-вправ у кожній)
+   МОДУЛЬ 2: ГРАМАТИЧНІ РОЗДІЛИ (10 тем × 5 підвкладок-вправ у кожній)
    ========================================================================== */
 window.DuApp = window.DuApp || {};
 
@@ -10,7 +10,18 @@ window.DuApp = window.DuApp || {};
     detail: null,
     activeSubIdx: 0,
     activeItemIdx: 0,
+    detailReqId: 0,
+    smart: true,
+    inited: false,
   };
+
+  function statusBadgeHtml(prog) {
+    const st = prog?.status || "new";
+    if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Зашквар — перездай</span>`;
+    if (st === "passed") return `<span class="item-status-badge status-passed">✅ Пройдено</span>`;
+    if (st === "due") return `<span class="item-status-badge status-due">⏰ Освіжити</span>`;
+    return `<span class="item-status-badge">🆕 Нове</span>`;
+  }
 
   function esc(str) {
     return String(str ?? "")
@@ -24,12 +35,34 @@ window.DuApp = window.DuApp || {};
     return String(str ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   }
 
-  async function loadModulesList() {
-    const res = await fetch("/api/grammar/modules");
-    const json = await res.json();
-    gl.modules = json.modules || [];
-    renderModulesSidebar();
-    await loadModuleDetail(gl.activeSlug);
+  async function loadModulesList(keepSelection = false) {
+    if (!gl.inited) {
+      gl.inited = true;
+      const smartChk = document.getElementById("gl-smart-check");
+      if (smartChk) {
+        smartChk.checked = gl.smart;
+        smartChk.addEventListener("change", () => {
+          gl.smart = smartChk.checked;
+          gl.activeItemIdx = 0;
+          loadModuleDetail(gl.activeSlug);
+        });
+      }
+    }
+    try {
+      const res = await fetch("/api/grammar/modules");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      gl.modules = json.modules || [];
+      renderModulesSidebar();
+      if (!keepSelection) {
+        await loadModuleDetail(gl.activeSlug);
+      }
+    } catch (err) {
+      const stage = document.getElementById("gl-stage");
+      if (stage) {
+        stage.innerHTML = `<div class="status-box error">⚠️ Не вдалося завантажити граматичні розділи (${esc(err.message)}).</div>`;
+      }
+    }
   }
 
   function renderModulesSidebar() {
@@ -40,9 +73,11 @@ window.DuApp = window.DuApp || {};
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `gl-mod-btn ${gl.activeSlug === m.slug ? "active" : ""}`;
+      const failBadge = m.failed_items > 0 ? ` · <span class="pill-fail-badge">🔴 ${m.failed_items}</span>` : "";
+      const progText = `✅ ${m.passed_items || 0}/${m.total_items || 0}`;
       btn.innerHTML = `
         <div class="gl-mod-title">${esc(m.icon)} ${esc(m.title)}</div>
-        <div class="gl-mod-meta">5 підвправ · ${m.matching_user_words_count} твоїх слів</div>
+        <div class="gl-mod-meta">${progText}${failBadge} · ${m.matching_user_words_count} слів</div>
       `;
       btn.addEventListener("click", () => {
         gl.activeSlug = m.slug;
@@ -55,14 +90,34 @@ window.DuApp = window.DuApp || {};
     });
   }
 
-  async function loadModuleDetail(slug) {
-    const res = await fetch(`/api/grammar/modules/${encodeURIComponent(slug)}`);
-    if (!res.ok) return;
-    gl.detail = await res.json();
-    renderModuleHeader();
-    renderSubExerciseTabs();
-    renderCurrentDrill();
-    renderMatchingUserWords();
+  async function loadModuleDetail(slug, targetSubSlug = null, targetItemKey = null) {
+    const reqId = ++gl.detailReqId;
+    try {
+      const res = await fetch(`/api/grammar/modules/${encodeURIComponent(slug)}?smart=${gl.smart ? "true" : "false"}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (reqId !== gl.detailReqId) return;
+      gl.detail = data;
+      if (targetSubSlug) {
+        const sIdx = (gl.detail.sub_exercises || []).findIndex((s) => s.slug === targetSubSlug);
+        if (sIdx >= 0) gl.activeSubIdx = sIdx;
+      }
+      if (targetItemKey) {
+        const sub = (gl.detail.sub_exercises || [])[gl.activeSubIdx];
+        const iIdx = (sub?.items || []).findIndex((it) => it.item_key === targetItemKey);
+        if (iIdx >= 0) gl.activeItemIdx = iIdx;
+      }
+      renderModuleHeader();
+      renderSubExerciseTabs();
+      renderCurrentDrill();
+      renderMatchingUserWords();
+    } catch (err) {
+      if (reqId !== gl.detailReqId) return;
+      const stage = document.getElementById("gl-stage");
+      if (stage) {
+        stage.innerHTML = `<div class="status-box error">⚠️ Не вдалося завантажити розділ (${esc(err.message)}).</div>`;
+      }
+    }
   }
 
   function renderModuleHeader() {
@@ -82,7 +137,7 @@ window.DuApp = window.DuApp || {};
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `subtab-pill ${idx === gl.activeSubIdx ? "active" : ""}`;
-      btn.innerHTML = `${esc(sub.title)} <span class="pill-count">${sub.items.length}</span>`;
+      btn.innerHTML = `${esc(sub.title)} <span class="pill-count">${sub.items.length}</span>${sub.failed_items > 0 ? ` <span class="pill-fail-badge">🔴 ${sub.failed_items}</span>` : ""}`;
       btn.addEventListener("click", () => {
         gl.activeSubIdx = idx;
         gl.activeItemIdx = 0;
@@ -113,6 +168,7 @@ window.DuApp = window.DuApp || {};
           <p class="panel-hint" style="margin-top:4px;">${esc(sub.description)}</p>
         </div>
         <div class="wb-ex-nav">
+          <span id="gl-item-status-slot">${statusBadgeHtml(item.progress)}</span>
           <button type="button" class="btn-secondary btn-sm" id="gl-prev" ${idx <= 0 ? "disabled" : ""}>← Попереднє</button>
           <span class="wb-counter-pill">${idx + 1} / ${items.length}</span>
           <button type="button" class="btn-secondary btn-sm" id="gl-next" ${idx >= items.length - 1 ? "disabled" : ""}>Наступне →</button>
@@ -127,7 +183,7 @@ window.DuApp = window.DuApp || {};
       <div id="gl-umlaut-slot"></div>
 
       <div class="wb-input-inline-row">
-        <input type="text" id="gl-manual-input" class="control-input" placeholder="Або впиши відповідь вручну і натисни Enter..." autocomplete="off" />
+        <input type="text" id="gl-manual-input" class="control-input" placeholder="Впиши відповідь і натисни Enter..." autocomplete="off" />
         <button type="button" class="btn-primary" id="gl-check-btn">Перевірити</button>
         <button type="button" class="btn-secondary" id="gl-show-btn">Показати відповідь</button>
       </div>
@@ -149,6 +205,7 @@ window.DuApp = window.DuApp || {};
     });
 
     const buildFullSentence = () => {
+      if (item.full_de) return item.full_de;
       let cleanPrompt = item.prompt.includes("→") ? item.prompt.split("→").pop().trim() : item.prompt;
       if (cleanPrompt.includes(":")) {
         const afterColon = cleanPrompt.split(":").slice(1).join(":").trim();
@@ -166,9 +223,31 @@ window.DuApp = window.DuApp || {};
       return cleanPrompt.replace(/___(\s*___)?/, item.answer);
     };
 
+    const checkBtn = stage.querySelector("#gl-check-btn");
+    const showBtn = stage.querySelector("#gl-show-btn");
+    let loggedFirstAttempt = false;
+    let solved = false;
+
     const evaluate = (givenVal, clickedChip = null, revealOnly = false) => {
+      if (solved && !revealOnly) return;
       const ok = !revealOnly && norm(givenVal) === norm(item.answer);
-      if (!revealOnly) {
+      const shouldLog = (!revealOnly && !loggedFirstAttempt) || (revealOnly && !solved && !loggedFirstAttempt);
+      if (shouldLog) {
+        loggedFirstAttempt = true;
+        const prevStatus = item.progress?.status || "new";
+        const nextStatus = ok && !revealOnly ? "passed" : "failed";
+        item.progress = { ...(item.progress || {}), status: nextStatus, needs_review: nextStatus === "failed" };
+        const slot = stage.querySelector("#gl-item-status-slot");
+        if (slot) slot.innerHTML = statusBadgeHtml(item.progress);
+
+        if (prevStatus !== nextStatus) {
+          if (prevStatus === "failed") sub.failed_items = Math.max(0, (sub.failed_items || 0) - 1);
+          else if (prevStatus === "passed" || prevStatus === "due") sub.passed_items = Math.max(0, (sub.passed_items || 0) - 1);
+          if (nextStatus === "failed") sub.failed_items = (sub.failed_items || 0) + 1;
+          else if (nextStatus === "passed") sub.passed_items = (sub.passed_items || 0) + 1;
+          renderSubExerciseTabs();
+        }
+
         fetch("/api/exercises/attempt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -177,11 +256,19 @@ window.DuApp = window.DuApp || {};
             is_correct: ok,
             module_slug: gl.activeSlug,
             grammar_tag: sub.title,
+            item_key: item.item_key || "",
+            revealed: Boolean(revealOnly),
           }),
-        }).catch(() => {});
+        })
+          .then(() => {
+            loadModulesList(true);
+            window.DuApp.refreshReviewBadge?.();
+          })
+          .catch(() => {});
       }
 
-      manualInp.classList.toggle("wb-input-ok", ok || revealOnly);
+      manualInp.classList.toggle("wb-input-ok", ok);
+      manualInp.classList.toggle("wb-input-revealed", revealOnly);
       manualInp.classList.toggle("wb-input-err", !ok && !revealOnly);
 
       if (clickedChip && !ok && !revealOnly) {
@@ -196,12 +283,15 @@ window.DuApp = window.DuApp || {};
         return;
       }
 
+      solved = true;
+      if (checkBtn) checkBtn.disabled = true;
+      if (showBtn) showBtn.disabled = true;
       manualInp.value = item.answer;
       choicesBox.querySelectorAll(".wb-choice-chip").forEach((b) => {
         b.disabled = true;
         if (norm(b.textContent) === norm(item.answer)) {
           b.classList.remove("wb-input-err");
-          b.classList.add("wb-input-ok");
+          b.classList.add(revealOnly ? "wb-input-revealed" : "wb-input-ok");
         }
       });
 
@@ -279,7 +369,16 @@ window.DuApp = window.DuApp || {};
     });
   }
 
+  async function jumpToItem(moduleSlug, subSlug, itemKey) {
+    gl.activeSlug = moduleSlug;
+    gl.activeSubIdx = 0;
+    gl.activeItemIdx = 0;
+    await loadModulesList(true);
+    await loadModuleDetail(moduleSlug, subSlug, itemKey);
+  }
+
   window.DuApp.grammarLabs = {
     load: loadModulesList,
+    jumpToItem,
   };
 })();

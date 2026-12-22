@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
-  <link rel="stylesheet" href="/static/styles.css?v=19" />
+  <link rel="stylesheet" href="/static/styles.css?v=23" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -46,7 +46,7 @@
           📖 База слів &amp; Радар
         </button>
         <button class="tab-btn" data-tab="review" id="tab-review">
-          🔁 Повторити сьогодні
+          🔁 Повторити сьогодні <span class="tab-count hidden" id="count-review">0</span>
         </button>
         <button class="tab-btn tab-btn-accent" data-tab="builder" id="tab-builder">
           ➕ AI &amp; MP3
@@ -137,9 +137,13 @@
           <select id="wb-category-filter" class="control-select">
             <option value="all">Усі картки бази</option>
           </select>
+          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився (зашквари), потім нові, потім уже пройдені">
+            <input type="checkbox" id="wb-smart-check" checked />
+            <span>🧠 Спочатку зашквари</span>
+          </label>
           <label class="toggle-pill wb-ladder-toggle" title="У режимі Драбинки тренажер проводить одне слово послідовно через просте → середнє → складніше речення">
             <input type="checkbox" id="wb-ladder-check" />
-            <span>🪜 Режим «Драбинка» (3 рівні слова підряд)</span>
+            <span>📈 Режим «Драбинка» (3 рівні слова підряд)</span>
           </label>
           <label class="toggle-pill" title="Якщо увімкнено, правильна відповідь озвучуватиметься автоматично">
             <input type="checkbox" id="wb-autospeak-check" />
@@ -148,14 +152,14 @@
         </div>
       </div>
 
-      <!-- 13 підвкладок вправ -->
+      <!-- 14 підвкладок вправ -->
       <div id="wb-subtabs" class="subtabs-strip" role="tablist"></div>
 
       <!-- Робоча сцена поточної вправи -->
       <div id="wb-stage" class="builder-panel wb-stage-card"></div>
     </section>
 
-    <!-- 3. ГРАМАТИЧНІ РОЗДІЛИ (9 розділів × 5 підвправ у кожному) -->
+    <!-- 3. ГРАМАТИЧНІ РОЗДІЛИ (10 розділів × 5 підвправ у кожному) -->
     <section id="grammar-labs-view" class="workbench-section hidden">
       <div class="wb-header-bar">
         <div>
@@ -163,6 +167,10 @@
           <p class="panel-hint">Спеціалізовані тренажери на кожну болючу тему німецької граматики, побудовані на лексиці з твого словника.</p>
         </div>
         <div class="wb-global-controls">
+          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився (зашквари), потім нові, потім пройдені">
+            <input type="checkbox" id="gl-smart-check" checked />
+            <span>🧠 Спочатку зашквари</span>
+          </label>
           <label class="toggle-pill" title="Якщо увімкнено, правильна відповідь озвучуватиметься автоматично">
             <input type="checkbox" id="gl-autospeak-check" />
             <span>🔊 Автоозвучка після відповіді</span>
@@ -171,7 +179,7 @@
       </div>
 
       <div class="gl-layout">
-        <!-- Ліва колонка: 9 розділів -->
+        <!-- Ліва колонка: 10 розділів -->
         <aside id="gl-modules-nav" class="gl-modules-nav"></aside>
 
         <!-- Права частина: 5 підвкладок обраного розділу + тренажер + слова користувача з цієї теми -->
@@ -190,7 +198,7 @@
       </div>
     </section>
 
-    <!-- 4. БАЗА СЛІВ (368+) + ФРАЗА З ЖИТТЯ + РАДАР ОСОБИСТИХ ГРАБЛІВ -->
+    <!-- 4. БАЗА СЛІВ (688+) + ФРАЗА З ЖИТТЯ + РАДАР ОСОБИСТИХ ГРАБЛІВ -->
     <section id="vocab-db-view" class="workbench-section hidden">
       <div class="subtabs-strip" id="vdb-top-subtabs">
         <button class="subtab-pill active" data-vdb-tab="dict">📖 Головний словник (<span id="vdb-total-count">0</span>)</button>
@@ -297,33 +305,37 @@
       </div>
     </section>
 
-    <!-- 5. ІНТЕРВАЛЬНЕ ПОВТОРЕННЯ (оновлено: ротує всі 3 рівні складності!) -->
-    <section id="review-view" class="builder-panel review-panel hidden" aria-labelledby="review-title">
-      <div class="wb-header-bar">
-        <h2 id="review-title" tabindex="-1">🔁 Повторити сьогодні</h2>
-        <span id="review-level-indicator" class="panel-step-badge"></span>
-      </div>
-      <div class="review-controls">
-        <label for="review-mode">Режим</label>
-        <select id="review-mode" class="control-select">
-          <option value="text">Текст</option>
-          <option value="audio">Аудіо</option>
-        </select>
-      </div>
-      <p id="review-status" role="status"></p>
-      <button id="review-refresh" class="btn-secondary hidden">Оновити чергу</button>
-      <div id="review-exercise" class="hidden">
-        <p id="review-prompt" class="sentence-de" lang="de"></p>
-        <div id="review-listen" class="review-controls hidden">
-          <button class="btn-secondary" id="review-audio">Слухати німецькою</button>
-          <button class="btn-secondary" id="review-audio-slow">Повільніше</button>
+    <!-- 5. ІНТЕРВАЛЬНЕ ПОВТОРЕННЯ + ДАШБОРД ПРОГРЕСУ ТА ЗАШКВАРІВ -->
+    <section id="review-view" class="workbench-section hidden" aria-labelledby="review-title">
+      <div id="review-dashboard" class="builder-panel progress-dash-card"></div>
+
+      <div class="builder-panel review-panel">
+        <div class="wb-header-bar">
+          <h2 id="review-title" tabindex="-1">🔁 Повторити сьогодні</h2>
+          <span id="review-level-indicator" class="panel-step-badge"></span>
         </div>
-        <button class="btn-primary" id="review-reveal">Показати відповідь</button>
-        <div id="review-answer"></div>
-        <div id="review-ratings" class="review-controls hidden" role="group" aria-label="Оцінка відповіді">
-          <button class="btn-secondary" data-rating="again">Не згадав</button>
-          <button class="btn-secondary" data-rating="hard">Важко</button>
-          <button class="btn-primary" data-rating="good">Згадав</button>
+        <div class="review-controls">
+          <label for="review-mode">Режим</label>
+          <select id="review-mode" class="control-select">
+            <option value="text">Текст</option>
+            <option value="audio">Аудіо</option>
+          </select>
+        </div>
+        <p id="review-status" role="status"></p>
+        <button id="review-refresh" class="btn-secondary hidden">Оновити чергу</button>
+        <div id="review-exercise" class="hidden">
+          <p id="review-prompt" class="sentence-de" lang="de"></p>
+          <div id="review-listen" class="review-controls hidden">
+            <button class="btn-secondary" id="review-audio">🔊 Слухати німецькою</button>
+            <button class="btn-secondary" id="review-audio-slow">🐢 Повільніше</button>
+          </div>
+          <button class="btn-primary" id="review-reveal">Показати відповідь</button>
+          <div id="review-answer"></div>
+          <div id="review-ratings" class="review-controls hidden" role="group" aria-label="Оцінка відповіді">
+            <button class="btn-secondary" data-rating="again">Не згадав</button>
+            <button class="btn-secondary" data-rating="hard">Важко</button>
+            <button class="btn-primary" data-rating="good">Згадав</button>
+          </div>
         </div>
       </div>
     </section>
@@ -540,10 +552,10 @@
   </div>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=19"></script>
-  <script src="/static/modules/grammar_labs.js?v=19"></script>
-  <script src="/static/modules/vocab_radar.js?v=19"></script>
-  <script src="/static/modules/pip_and_export.js?v=19"></script>
-  <script src="/static/app.js?v=19"></script>
+  <script src="/static/modules/exercises_workbench.js?v=23"></script>
+  <script src="/static/modules/grammar_labs.js?v=23"></script>
+  <script src="/static/modules/vocab_radar.js?v=23"></script>
+  <script src="/static/modules/pip_and_export.js?v=23"></script>
+  <script src="/static/app.js?v=23"></script>
 </body>
 </html>

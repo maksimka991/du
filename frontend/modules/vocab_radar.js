@@ -1,5 +1,5 @@
 /* ==========================================================================
-   МОДУЛЬ 3: ГОЛОВНИЙ СЛОВНИК (368+ слів), «ФРАЗА З ЖИТТЯ» ТА «РАДАР ГРАБЛІВ»
+   МОДУЛЬ 3: ГОЛОВНИЙ СЛОВНИК (688+ слів), «ФРАЗА З ЖИТТЯ» ТА «РАДАР ГРАБЛІВ»
    ========================================================================== */
 window.DuApp = window.DuApp || {};
 
@@ -11,6 +11,9 @@ window.DuApp = window.DuApp || {};
     status: "all",
     search: "",
     words: [],
+    totalAll: 0,
+    wordsReqId: 0,
+    tatoebaReqId: 0,
     tatoebaWordId: null,
     tatoebaFocusWord: "",
   };
@@ -109,24 +112,37 @@ window.DuApp = window.DuApp || {};
   }
 
   async function loadWords() {
+    const reqId = ++vdb.wordsReqId;
     const params = new URLSearchParams();
     if (vdb.source !== "all") params.set("source_list", vdb.source);
     if (vdb.pos !== "all") params.set("pos", vdb.pos);
     if (vdb.status !== "all") params.set("status", vdb.status);
     if (vdb.search) params.set("search", vdb.search);
 
-    const res = await fetch(`/api/words?${params.toString()}`);
-    const data = await res.json();
-    vdb.words = data.words || [];
-    const totalEl = document.getElementById("vdb-total-count");
-    if (totalEl) totalEl.textContent = data.total || 0;
+    try {
+      const res = await fetch(`/api/words?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      if (reqId !== vdb.wordsReqId) return;
 
-    const srcCounts = data.source_counts || {};
-    document.querySelectorAll("[data-src-count]").forEach((el) => {
-      const key = el.dataset.srcCount;
-      el.textContent = key === "all" ? (data.total || 0) : (srcCounts[key] || 0);
-    });
-    renderWordsTable();
+      vdb.words = data.words || [];
+      vdb.totalAll = data.total || 0;
+      const totalEl = document.getElementById("vdb-total-count");
+      if (totalEl) totalEl.textContent = vdb.totalAll;
+
+      const srcCounts = data.source_counts || {};
+      document.querySelectorAll("[data-src-count]").forEach((el) => {
+        const key = el.dataset.srcCount;
+        el.textContent = key === "all" ? vdb.totalAll : (srcCounts[key] || 0);
+      });
+      renderWordsTable();
+    } catch (err) {
+      if (reqId !== vdb.wordsReqId) return;
+      const wrap = document.getElementById("vdb-table-wrap");
+      if (wrap) {
+        wrap.innerHTML = `<div class="vdb-empty-state">⚠️ Не вдалося завантажити словник (${esc(err.message)}).</div>`;
+      }
+    }
   }
 
   function renderWordsTable() {
@@ -176,6 +192,7 @@ window.DuApp = window.DuApp || {};
         <td><span class="grammar-tag-pill">${esc(POS_LABELS[w.pos] || w.pos)}</span></td>
         <td>
           <span class="level-pill" title="Скільки живих речень у базі вже містять це слово">${w.sentence_count} реч.</span>
+          ${formatExerciseMasteryBadge(w)}
           <button type="button" class="btn-secondary vdb-tatoeba-btn" data-wid="${w.id}" data-headword="${esc(w.display_headword)}" title="Знайти популярні стандартні фрази (≤ B1) у Tatoeba">💬 Фрази</button>
         </td>
         <td>
@@ -189,7 +206,13 @@ window.DuApp = window.DuApp || {};
       )
       .join("");
 
+    const isFiltered = vdb.source !== "all" || vdb.pos !== "all" || vdb.status !== "all" || Boolean(vdb.search);
+    const filterInfoHtml = isFiltered
+      ? `<div class="vdb-filter-summary">Показано <strong>${vdb.words.length}</strong> із ${vdb.totalAll} слів</div>`
+      : "";
+
     wrap.innerHTML = `
+      ${filterInfoHtml}
       <table class="vdb-table">
         <thead>
           <tr>
@@ -226,6 +249,30 @@ window.DuApp = window.DuApp || {};
         openTatoebaForWord(Number(btn.dataset.wid), btn.dataset.headword || "");
       });
     });
+
+    wrap.querySelectorAll(".vdb-mastery-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (window.DuApp.jumpToTarget) {
+          window.DuApp.jumpToTarget({
+            kind: "workbench",
+            exercise_key: btn.dataset.exKey,
+            item_key: btn.dataset.itemKey,
+          });
+        }
+      });
+    });
+  }
+
+  function formatExerciseMasteryBadge(w) {
+    const m = w.exercise_mastery;
+    if (!m || !m.total_items) return "";
+    if (m.stage === "mastered") {
+      return `<span class="item-status-badge status-passed" title="Усі доступні вправи по цьому слову виконано правильно">✅ ${m.passed_items}/${m.total_items}</span>`;
+    }
+    if (m.stage === "zashkvar" && m.first_fail) {
+      return `<button type="button" class="vdb-mastery-btn" data-ex-key="${esc(m.first_fail.exercise_key)}" data-item-key="${esc(m.first_fail.item_key)}" title="Клікни, щоб перездати зашквар у «${esc(m.first_fail.exercise_label)}»">🔴 ${m.failed_items} зашкв. (${m.passed_items}/${m.total_items})</button>`;
+    }
+    return `<span class="vdb-form-sub" title="Пройдено вправ по цьому слову">🔥 ${m.passed_items}/${m.total_items} впр.</span>`;
   }
 
   function switchVdbSubtab(tab) {
@@ -270,6 +317,7 @@ window.DuApp = window.DuApp || {};
   async function runTatoebaSearch({ wordId = null, query = "" } = {}) {
     const box = document.getElementById("tatoeba-results");
     if (!box) return;
+    const reqId = ++vdb.tatoebaReqId;
     const lvl = document.getElementById("tatoeba-level-select")?.value || "B1";
     const ukOnly = document.getElementById("tatoeba-uk-only")?.checked ? "true" : "false";
     const q = (query || document.getElementById("tatoeba-search-input")?.value || "").trim();
@@ -286,7 +334,9 @@ window.DuApp = window.DuApp || {};
 
     try {
       const res = await fetch(`/api/tatoeba/search?${params.toString()}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (reqId !== vdb.tatoebaReqId) return;
       if (!data.ready) {
         box.innerHTML = `<p class="panel-hint">Офлайн-база Tatoeba ще не збудована. Запусти у терміналі <code>python scripts/import_tatoeba.py</code>.</p>`;
         return;
@@ -380,6 +430,7 @@ window.DuApp = window.DuApp || {};
         });
       });
     } catch (err) {
+      if (reqId !== vdb.tatoebaReqId) return;
       box.innerHTML = `<p class="panel-hint">❌ Помилка пошуку: ${esc(err.message)}</p>`;
     }
   }
@@ -387,15 +438,45 @@ window.DuApp = window.DuApp || {};
   async function loadRadar() {
     const box = document.getElementById("radar-content");
     if (!box) return;
-    const res = await fetch("/api/radar");
-    const data = await res.json();
+    let data;
+    try {
+      const res = await fetch("/api/radar");
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = await res.json();
+    } catch (err) {
+      box.innerHTML = `<div class="status-box error">⚠️ Не вдалося завантажити радар (${esc(err.message)}).</div>`;
+      return;
+    }
 
     if (!data.total_attempts) {
       box.innerHTML = `<p class="panel-hint">Поки що немає записаних спроб у тренажерах. Пройди кілька завдань у вкладках «🏋️ Вправи» або «📚 Граматика», і тут автоматично з'явиться статистика твоїх слабких місць!</p>`;
       return;
     }
 
+    const EX_LABELS = {
+      cloze_grammar: "1 · Cloze: Граматика",
+      cloze_audio: "2 · Аудіо-Cloze",
+      cloze_collocation: "3 · Колокації",
+      triple_context: "4 · Вгадай за 3 реченнями",
+      order_full: "5 · Конструктор Satzklammer",
+      order_clause: "6 · Хвіст після сполучника",
+      context_remix: "11 · Перебудова (Remix)",
+      minimal_pairs: "12 · Речення-близнюки",
+      story_pack: "13 · Мікро-історії",
+      synonyms_nuance: "14 · Синоніми та відтінки",
+    };
+
     const acc = Math.round(((data.total_attempts - data.total_errors) / data.total_attempts) * 100);
+    const byExRows = (data.by_exercise || [])
+      .map((ex) => {
+        const attempts = Number(ex.attempts || 0);
+        const correct = Number(ex.correct ?? (attempts - Number(ex.errors || 0)));
+        const errors = Math.max(0, attempts - correct);
+        const exAcc = attempts ? Math.round((correct / attempts) * 100) : 100;
+        const label = EX_LABELS[ex.exercise_type] || ex.exercise_type;
+        return `<li><b>${esc(label)}</b> — точність ${exAcc}% (спроб: ${attempts}, помилок: ${errors})</li>`;
+      })
+      .join("");
     box.innerHTML = `
       <div class="radar-summary-row">
         <div class="wb-skeleton-box">Усього відповідей: <strong>${data.total_attempts}</strong></div>
@@ -424,6 +505,11 @@ window.DuApp = window.DuApp || {};
           </ul>
         </div>
       </div>
+      ${
+        byExRows
+          ? `<div style="margin-top:16px;"><h4>📊 Точність за типами вправ:</h4><ul class="complexity-list" style="margin-top:8px;">${byExRows}</ul></div>`
+          : ""
+      }
     `;
   }
 
@@ -521,6 +607,9 @@ window.DuApp = window.DuApp || {};
           status.classList.remove("hidden");
           return;
         }
+        saveLiveBtn.disabled = true;
+        const prevBtnText = saveLiveBtn.textContent;
+        saveLiveBtn.textContent = "⏳ Зберігаємо...";
         status.textContent = "⏳ Зберігаємо фразу, шукаємо перехресні слова та генеруємо озвучку...";
         status.className = "status-box";
         status.classList.remove("hidden");
@@ -533,13 +622,22 @@ window.DuApp = window.DuApp || {};
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || "Помилка збереження");
-          status.innerHTML = `✅ Збережено в категорію «⚡ Фрази з життя»! Знайдено й підсвічено слів із твого словника: <b>${data.result.matched_tokens}</b>.`;
+          if (data.result?.duplicate) {
+            status.innerHTML = `ℹ️ Ця фраза вже є в категорії «⚡ Фрази з життя» — дублікат не створювали.`;
+          } else {
+            status.innerHTML = `✅ Збережено в категорію «⚡ Фрази з життя»! Знайдено й підсвічено слів із твого словника: <b>${data.result.matched_tokens}</b>.`;
+          }
           document.getElementById("live-de-input").value = "";
           document.getElementById("live-uk-input").value = "";
+          document.getElementById("live-focus-input").value = "";
+          document.getElementById("live-note-input").value = "";
           if (window.DuApp.reloadCards) window.DuApp.reloadCards();
         } catch (err) {
           status.textContent = `❌ ${err.message}`;
           status.className = "status-box error";
+        } finally {
+          saveLiveBtn.disabled = false;
+          saveLiveBtn.textContent = prevBtnText;
         }
       });
     }

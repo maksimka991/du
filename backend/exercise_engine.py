@@ -4,9 +4,16 @@
 """
 
 import re
+from datetime import datetime, timezone
 from typing import Any, Optional
 
-from backend.database import get_all_cards, get_dictionary_words
+from backend.database import (
+    get_all_cards,
+    get_dictionary_words,
+    get_item_progress_map,
+    get_weak_items_list,
+    sync_auto_word_status,
+)
 from backend.grammar_catalog import (
     COLLOCATION_ITEMS,
     CONTEXT_REMIX_ITEMS,
@@ -15,6 +22,72 @@ from backend.grammar_catalog import (
     MINIMAL_PAIRS_ITEMS,
     STORY_PACKS,
 )
+from backend.review import get_review_queue
+from backend.vocab_parser import normalize_lemma
+
+# Вправи з автоматичною перевіркою, проходження яких визначає засвоєння слова
+WORD_MASTERY_EXERCISES = (
+    "cloze_grammar",
+    "cloze_audio",
+    "triple_context",
+    "order_full",
+    "order_clause",
+    "cloze_collocation",
+    "context_remix",
+    "minimal_pairs",
+)
+
+EXERCISE_SHORT_LABELS = {
+    "cloze_grammar": "1 · Cloze: Граматика",
+    "cloze_audio": "2 · Аудіо-Cloze",
+    "cloze_collocation": "3 · Колокації",
+    "triple_context": "4 · Вгадай за 3 реченнями",
+    "order_full": "5 · Конструктор",
+    "order_clause": "6 · Хвіст після сполучника",
+    "vanishing": "7 · Розчинення",
+    "skeleton": "8 · Кістяк",
+    "audio_zoom": "9 · Аудіо-зум",
+    "mini_dialogue": "10 · Міні-діалог",
+    "context_remix": "11 · Перебудова",
+    "minimal_pairs": "12 · Речення-близнюки",
+    "story_pack": "13 · Мікро-історії",
+    "synonyms_nuance": "14 · Синоніми",
+}
+
+_STATUS_SORT_PRIORITY = {"failed": 0, "new": 1, "due": 2, "passed": 3}
+
+
+def _build_item_progress_info(
+    item_key: str,
+    progress_map: dict[str, dict[str, Any]],
+    now_iso: str,
+) -> dict[str, Any]:
+    row = progress_map.get(item_key)
+    if not row or (row.get("attempts") or 0) == 0:
+        return {
+            "item_key": item_key,
+            "status": "new",
+            "needs_review": False,
+            "attempts": 0,
+            "streak": 0,
+            "fail_count": 0,
+            "next_due_at": "",
+        }
+    if row.get("needs_review"):
+        status = "failed"
+    elif row.get("next_due_at") and row["next_due_at"] <= now_iso:
+        status = "due"
+    else:
+        status = "passed"
+    return {
+        "item_key": item_key,
+        "status": status,
+        "needs_review": bool(row.get("needs_review")),
+        "attempts": int(row.get("attempts") or 0),
+        "streak": int(row.get("streak") or 0),
+        "fail_count": int(row.get("fail_count") or 0),
+        "next_due_at": str(row.get("next_due_at") or ""),
+    }
 
 # 14. Синоніми та відтінки значення (≤ B1, лексика зі словника + типові кластери)
 SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
@@ -325,6 +398,7 @@ def _build_smart_chunks(de_text: str) -> list[str]:
 def build_context_exercises(
     category: Optional[str] = None,
     ladder: bool = False,
+    smart_sort: bool = True,
 ) -> dict[str, Any]:
     cards = get_all_cards(category=category if category and category != "all" else None)
     pairs = _order_cards(cards, ladder=ladder)
@@ -576,49 +650,315 @@ def build_context_exercises(
                 "forms_found": forms_found,
             })
 
+    raw_exercises = {
+        "cloze_grammar": cloze_grammar,
+        "cloze_audio": cloze_audio,
+        "cloze_collocation": COLLOCATION_ITEMS,
+        "triple_context": triple_context,
+        "order_full": order_full,
+        "order_clause": order_clause,
+        "vanishing": vanishing,
+        "skeleton": skeleton,
+        "audio_zoom": audio_zoom,
+        "mini_dialogue": MINI_DIALOGUES,
+        "context_remix": CONTEXT_REMIX_ITEMS,
+        "minimal_pairs": MINIMAL_PAIRS_ITEMS,
+        "story_pack": STORY_PACKS,
+        "synonyms_nuance": SYNONYM_NUANCE_ITEMS,
+    }
+
+    progress_map = get_item_progress_map()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    enriched_exercises: dict[str, list[dict[str, Any]]] = {}
+    exercise_progress: dict[str, dict[str, int]] = {}
+
+    for ex_key, items in raw_exercises.items():
+        enriched_list = []
+        passed = 0
+        failed = 0
+        new_cnt = 0
+        for idx, it in enumerate(items):
+            item_id = it.get("id") or f"idx_{idx}"
+            item_key = f"wb:{ex_key}:{item_id}"
+            prog = _build_item_progress_info(item_key, progress_map, now_iso)
+            if prog["status"] == "failed":
+                failed += 1
+            elif prog["status"] in ("passed", "due"):
+                passed += 1
+            else:
+                new_cnt += 1
+            enriched_list.append({**it, "item_key": item_key, "progress": prog})
+
+        if smart_sort and not ladder:
+            enriched_list.sort(key=lambda x: _STATUS_SORT_PRIORITY.get(x["progress"]["status"], 1))
+
+        enriched_exercises[ex_key] = enriched_list
+        exercise_progress[ex_key] = {
+            "total": len(enriched_list),
+            "passed": passed,
+            "failed": failed,
+            "new": new_cnt,
+        }
+
     return {
         "ladder": ladder,
-        "exercises": {
-            "cloze_grammar": cloze_grammar,
-            "cloze_audio": cloze_audio,
-            "cloze_collocation": COLLOCATION_ITEMS,
-            "triple_context": triple_context,
-            "order_full": order_full,
-            "order_clause": order_clause,
-            "vanishing": vanishing,
-            "skeleton": skeleton,
-            "audio_zoom": audio_zoom,
-            "mini_dialogue": MINI_DIALOGUES,
-            "context_remix": CONTEXT_REMIX_ITEMS,
-            "minimal_pairs": MINIMAL_PAIRS_ITEMS,
-            "story_pack": STORY_PACKS,
-            "synonyms_nuance": SYNONYM_NUANCE_ITEMS,
-        },
+        "smart_sort": smart_sort,
+        "exercise_progress": exercise_progress,
+        "exercises": enriched_exercises,
     }
 
 
 def get_grammar_labs_overview() -> list[dict[str, Any]]:
+    progress_map = get_item_progress_map()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     result = []
     for slug, mod in GRAMMAR_LABS.items():
         vocab_matches = get_dictionary_words(module_slug=slug, limit=250)
+        total_items = 0
+        passed_items = 0
+        failed_items = 0
+        for sub in mod["sub_exercises"]:
+            for idx, _ in enumerate(sub["items"]):
+                total_items += 1
+                ikey = f"grammar:{slug}:{sub['slug']}:{idx}"
+                prog = _build_item_progress_info(ikey, progress_map, now_iso)
+                if prog["status"] == "failed":
+                    failed_items += 1
+                elif prog["status"] in ("passed", "due"):
+                    passed_items += 1
         result.append({
             "slug": slug,
             "title": mod["title"],
             "icon": mod["icon"],
             "rule_summary": mod["rule_summary"],
             "sub_exercises_count": len(mod["sub_exercises"]),
-            "total_items": sum(len(sub["items"]) for sub in mod["sub_exercises"]),
+            "total_items": total_items,
+            "passed_items": passed_items,
+            "failed_items": failed_items,
+            "percent": round((passed_items / total_items) * 100) if total_items else 0,
             "matching_user_words_count": len(vocab_matches["words"]),
         })
     return result
 
 
-def get_grammar_lab_detail(slug: str) -> Optional[dict[str, Any]]:
+def _build_grammar_full_de(item: dict[str, Any]) -> str:
+    if item.get("full_de"):
+        return str(item["full_de"]).strip()
+    prompt = str(item.get("prompt") or "")
+    answer = str(item.get("answer") or "").strip()
+    clean = prompt.split("→")[-1].strip() if "→" in prompt else prompt
+    if ":" in clean:
+        after = clean.split(":", 1)[1].strip()
+        if "___" in after:
+            clean = after
+    clean = re.sub(r"\([^)]*\)", "", clean)
+    clean = re.sub(r"\s{2,}", " ", clean).strip()
+    if "..." in answer:
+        parts = [s.strip() for s in answer.split("...", 1)]
+        clean = clean.replace("___", parts[0], 1).replace(
+            "___", "" if parts[1] == "—" else parts[1], 1
+        )
+    elif " / " in answer:
+        parts = [s.strip() for s in answer.split(" / ", 1)]
+        clean = clean.replace("___", parts[0], 1).replace("___", parts[1], 1)
+    else:
+        clean = re.sub(r"___(\s*___)?", answer, clean, count=1)
+    clean = re.sub(r"\s+([.!?,])", r"\1", clean)
+    return re.sub(r"\s{2,}", " ", clean).strip()
+
+
+def get_grammar_lab_detail(slug: str, smart_sort: bool = True) -> Optional[dict[str, Any]]:
     mod = GRAMMAR_LABS.get(slug)
     if not mod:
         return None
     vocab_matches = get_dictionary_words(module_slug=slug, limit=250)
+    progress_map = get_item_progress_map()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    enriched_subs = []
+    for sub in mod.get("sub_exercises", []):
+        enriched_items = []
+        passed = 0
+        failed = 0
+        for idx, it in enumerate(sub.get("items", [])):
+            ikey = f"grammar:{slug}:{sub['slug']}:{idx}"
+            prog = _build_item_progress_info(ikey, progress_map, now_iso)
+            if prog["status"] == "failed":
+                failed += 1
+            elif prog["status"] in ("passed", "due"):
+                passed += 1
+            enriched_items.append({
+                **it,
+                "item_key": ikey,
+                "orig_index": idx,
+                "full_de": _build_grammar_full_de(it),
+                "progress": prog,
+            })
+        if smart_sort:
+            enriched_items.sort(key=lambda x: _STATUS_SORT_PRIORITY.get(x["progress"]["status"], 1))
+        enriched_subs.append({
+            **sub,
+            "passed_items": passed,
+            "failed_items": failed,
+            "items": enriched_items,
+        })
     return {
         **mod,
+        "smart_sort": smart_sort,
+        "sub_exercises": enriched_subs,
         "user_words": vocab_matches["words"],
+    }
+
+
+def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str, Any]]:
+    """
+    Рахує засвоєння кожного слова за правилом:
+    слово засвоєне (mastered), коли правильно виконано ВСІ доступні для нього вправи і немає зашкварів.
+    """
+    cards = get_all_cards()
+    ex_bundle = build_context_exercises(smart_sort=False)
+    exercises = ex_bundle["exercises"]
+
+    word_entries: dict[str, dict[str, Any]] = {}
+    for c in cards:
+        lemma = normalize_lemma(c["headword"])
+        if not lemma:
+            continue
+        word_entries[lemma] = {
+            "lemma": lemma,
+            "headword": c["headword"],
+            "translation": c["translation"],
+            "total_items": 0,
+            "passed_items": 0,
+            "failed_items": 0,
+            "first_fail": None,
+            "next_pending": None,
+        }
+
+    for ex_key in WORD_MASTERY_EXERCISES:
+        for it in exercises.get(ex_key, []):
+            raw_hw = it.get("headword") or it.get("answer_headword") or it.get("word_lemma") or ""
+            lemma = normalize_lemma(raw_hw)
+            if not lemma or lemma not in word_entries:
+                # Враховуємо в активному прогресі слів лише слова з активних карток користувача
+                continue
+            entry = word_entries[lemma]
+            entry["total_items"] += 1
+            st = it["progress"]["status"]
+            jump_target = {
+                "kind": "workbench",
+                "exercise_key": ex_key,
+                "exercise_label": EXERCISE_SHORT_LABELS.get(ex_key, ex_key),
+                "item_key": it["item_key"],
+            }
+            if st == "failed":
+                entry["failed_items"] += 1
+                if entry["first_fail"] is None:
+                    entry["first_fail"] = jump_target
+            elif st in ("passed", "due"):
+                entry["passed_items"] += 1
+            else:
+                if entry["next_pending"] is None:
+                    entry["next_pending"] = jump_target
+
+    for lemma, entry in word_entries.items():
+        tot = entry["total_items"]
+        passed = entry["passed_items"]
+        failed = entry["failed_items"]
+        entry["percent"] = round((passed / tot) * 100) if tot else 0
+        if tot == 0:
+            entry["stage"] = "backlog"
+        elif failed > 0:
+            entry["stage"] = "zashkvar"
+        elif passed == tot:
+            entry["stage"] = "mastered"
+        elif passed > 0:
+            entry["stage"] = "learning"
+        else:
+            entry["stage"] = "new"
+
+        if sync_db_status and tot > 0:
+            if entry["stage"] == "mastered":
+                sync_auto_word_status(lemma, "mastered")
+            elif entry["stage"] == "zashkvar":
+                sync_auto_word_status(lemma, "learning")
+
+    return word_entries
+
+
+def _parse_zashkvar_target(row: dict[str, Any]) -> dict[str, Any]:
+    ikey = str(row.get("item_key") or "")
+    parts = ikey.split(":")
+    if parts[0] == "wb" and len(parts) >= 3:
+        ex_key = parts[1]
+        return {
+            "kind": "workbench",
+            "item_key": ikey,
+            "exercise_key": ex_key,
+            "label": EXERCISE_SHORT_LABELS.get(ex_key, ex_key),
+            "word_lemma": row.get("word_lemma", ""),
+            "grammar_tag": row.get("grammar_tag", ""),
+            "fail_count": int(row.get("fail_count") or 1),
+        }
+    if parts[0] == "grammar" and len(parts) >= 4:
+        mod_slug = parts[1]
+        sub_slug = parts[2]
+        orig_idx = int(parts[3]) if parts[3].isdigit() else -1
+        mod = GRAMMAR_LABS.get(mod_slug) or {}
+        sub_title = sub_slug
+        snippet = ""
+        for s in mod.get("sub_exercises", []):
+            if s["slug"] == sub_slug:
+                sub_title = s["title"]
+                if 0 <= orig_idx < len(s.get("items", [])):
+                    raw_p = str(s["items"][orig_idx].get("prompt") or "").strip()
+                    snippet = raw_p[:64] + ("…" if len(raw_p) > 64 else "")
+                break
+        return {
+            "kind": "grammar",
+            "item_key": ikey,
+            "module_slug": mod_slug,
+            "sub_slug": sub_slug,
+            "label": f"{mod.get('icon', '📚')} {sub_title}",
+            "snippet": snippet,
+            "word_lemma": row.get("word_lemma", ""),
+            "grammar_tag": row.get("grammar_tag", ""),
+            "fail_count": int(row.get("fail_count") or 1),
+        }
+    return {
+        "kind": "unknown",
+        "item_key": ikey,
+        "label": row.get("exercise_type", ""),
+        "word_lemma": row.get("word_lemma", ""),
+        "grammar_tag": row.get("grammar_tag", ""),
+        "fail_count": int(row.get("fail_count") or 1),
+    }
+
+
+def get_progress_dashboard() -> dict[str, Any]:
+    review_queue = get_review_queue()
+    weak_rows = get_weak_items_list(limit=30)
+    zashkvars = [_parse_zashkvar_target(r) for r in weak_rows]
+
+    word_map = compute_word_mastery_map(sync_db_status=False)
+    active_words = sorted(
+        [w for w in word_map.values() if w["total_items"] > 0],
+        key=lambda x: (0 if x["failed_items"] > 0 else (1 if x["stage"] != "mastered" else 2), -x["failed_items"], x["headword"].lower()),
+    )
+
+    labs = get_grammar_labs_overview()
+    grammar_total = sum(m["total_items"] for m in labs)
+    grammar_passed = sum(m["passed_items"] for m in labs)
+    grammar_failed = sum(m["failed_items"] for m in labs)
+
+    return {
+        "review_due_count": len(review_queue),
+        "zashkvar_count": len(zashkvars),
+        "zashkvars": zashkvars[:15],
+        "words_active_count": len(active_words),
+        "words_mastered_count": sum(1 for w in active_words if w["stage"] == "mastered"),
+        "words_zashkvar_count": sum(1 for w in active_words if w["failed_items"] > 0),
+        "word_mastery": active_words,
+        "grammar_total_items": grammar_total,
+        "grammar_passed_items": grammar_passed,
+        "grammar_failed_items": grammar_failed,
     }

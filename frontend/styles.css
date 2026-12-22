@@ -245,10 +245,17 @@ body {
 }
 
 .tab-count {
-  background: rgba(255, 255, 255, 0.22);
+  background: var(--accent-soft);
+  color: var(--accent);
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11.5px;
+  font-weight: 700;
+}
+
+.tab-btn.active .tab-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
 }
 
 /* Панель фільтрів */
@@ -1413,6 +1420,12 @@ details[open] .complexity-arrow {
   font-weight: 700;
 }
 
+.tab-btn-highlight.active {
+  background: var(--popup-bg);
+  color: #ffffff;
+  border-color: var(--popup-bg);
+}
+
 .workbench-section {
   display: flex;
   flex-direction: column;
@@ -2088,9 +2101,165 @@ details[open] .complexity-arrow {
   background: rgba(45, 138, 86, 0.12) !important;
 }
 
+.wb-input-revealed {
+  border-color: #2d66b5 !important;
+  background: rgba(45, 102, 181, 0.1) !important;
+  color: #1f4f94 !important;
+}
+
 .wb-input-err {
   border-color: #c94a4a !important;
   background: rgba(201, 74, 74, 0.12) !important;
+}
+
+.vdb-filter-summary {
+  padding: 7px 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  background: var(--bg-page);
+  border-bottom: 1px solid var(--border-divider);
+}
+
+.mic-listening {
+  box-shadow: 0 0 0 3px rgba(201, 74, 74, 0.28);
+}
+
+/* Бейджі статусу завдання та дашборд прогресу / зашкварів */
+.item-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+}
+
+.item-status-badge.status-failed {
+  background: #fdecec;
+  border-color: #e4a3a3;
+  color: #a61e1e;
+}
+
+.item-status-badge.status-passed {
+  background: #e9f6ee;
+  border-color: #9ecbb0;
+  color: #1f6b3d;
+}
+
+.item-status-badge.status-due {
+  background: #fff6e5;
+  border-color: #e3c17a;
+  color: #8f5c00;
+}
+
+.pill-fail-badge {
+  background: #d63a3a;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+.progress-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.progress-kpi-tile {
+  background: var(--bg-page);
+  border: 1px solid var(--border-card);
+  border-radius: 12px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.progress-kpi-tile.kpi-alert {
+  background: #fdecec;
+  border-color: #e4a3a3;
+}
+
+.progress-kpi-label {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.progress-kpi-value {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.zashkvar-list,
+.word-mastery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.zashkvar-row,
+.word-mastery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border-card);
+  background: var(--bg-page);
+}
+
+.zashkvar-row {
+  border-color: #e9b3b3;
+  background: #fff7f7;
+}
+
+.wm-progress-bar {
+  width: 110px;
+  height: 7px;
+  background: var(--border-divider);
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0 8px;
+}
+
+.wm-progress-fill {
+  height: 100%;
+  background: #2d8a56;
+  border-radius: 999px;
+}
+
+.wm-progress-fill.has-fail {
+  background: #d63a3a;
+}
+
+.vdb-mastery-btn {
+  padding: 2px 8px;
+  font-size: 11.5px;
+  border-radius: 999px;
+  border: 1px solid #e4a3a3;
+  background: #fdecec;
+  color: #a61e1e;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+
+.vdb-mastery-btn:hover {
+  background: #f9d6d6;
 }
 
 /* Гарантований відступ знизу, щоб фіксований аудіо-плеєр не перекривав контент і Граматику */

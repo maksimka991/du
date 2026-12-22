@@ -55,7 +55,6 @@ B2_PLUS_MARKERS = {
     "ungeachtet",
     "vorausgesetzt",
     "sofern",
-    "allerdings",
     "hingegen",
     "somit",
     "folglich",
@@ -179,7 +178,8 @@ def get_tatoeba_status(db_path: Optional[Path] = None) -> Dict[str, Any]:
             "db_size_mb": 0.0,
         }
     try:
-        with closing(sqlite3.connect(str(target))) as conn:
+        ro_uri = f"file:{target.resolve().as_posix()}?mode=ro"
+        with closing(sqlite3.connect(ro_uri, uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta").fetchall()}
             total = conn.execute("SELECT COUNT(*) FROM deu_sentences").fetchone()[0]
@@ -496,7 +496,8 @@ def search_tatoeba(
     """
 
     try:
-        with closing(sqlite3.connect(str(target))) as conn:
+        ro_uri = f"file:{target.resolve().as_posix()}?mode=ro"
+        with closing(sqlite3.connect(ro_uri, uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             candidates = conn.execute(sql, [fts_expr, *allowed_levels]).fetchall()
     except sqlite3.Error as exc:

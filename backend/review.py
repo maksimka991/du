@@ -14,6 +14,17 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _format_interval_label(minutes: int) -> str:
+    if minutes < 60:
+        return f"{minutes} хв"
+    days = round(minutes / DAY)
+    if days == 1:
+        return "1 день"
+    if 2 <= days <= 4:
+        return f"{days} дні"
+    return f"{days} днів"
+
+
 def get_review_queue() -> list[dict]:
     """
     Повертає чергу карток на повторення, ротуючи всі рівні речень картки
@@ -26,6 +37,8 @@ def get_review_queue() -> list[dict]:
                    c.headword AS card_headword,
                    c.translation AS card_translation,
                    r.due_at,
+                   COALESCE(r.interval_minutes, 0) AS interval_minutes,
+                   COALESCE(r.recall_streak, 0) AS recall_streak,
                    (SELECT COUNT(*) FROM review_history AS rh WHERE rh.card_id = c.id) AS rev_count
             FROM cards AS c
             LEFT JOIN review_state AS r ON r.card_id = c.id
@@ -37,17 +50,32 @@ def get_review_queue() -> list[dict]:
             (utc_now().isoformat(),),
         ).fetchall()
 
+        if not due_cards:
+            return []
+
+        card_ids = [c["card_id"] for c in due_cards]
+        placeholders = ",".join("?" for _ in card_ids)
+        all_sents = conn.execute(
+            f"SELECT * FROM sentences WHERE card_id IN ({placeholders}) ORDER BY card_id, sort_order, id",
+            card_ids,
+        ).fetchall()
+        sents_by_card: dict[int, list] = {}
+        for s in all_sents:
+            sents_by_card.setdefault(s["card_id"], []).append(s)
+
         queue = []
         for card in due_cards:
-            sents = conn.execute(
-                "SELECT * FROM sentences WHERE card_id = ? ORDER BY sort_order, id",
-                (card["card_id"],),
-            ).fetchall()
+            sents = sents_by_card.get(card["card_id"]) or []
             if not sents:
                 continue
             chosen = dict(sents[card["rev_count"] % len(sents)])
             for field in ("grammar_tags", "complexity_notes", "tokens"):
                 chosen[field] = json.loads(chosen.pop(f"{field}_json"))
+
+            prev_streak = card["recall_streak"] or 0
+            prev_interval = card["interval_minutes"] or 0
+            good_minutes = min(prev_interval * 2, 30 * DAY) if prev_streak else 3 * DAY
+
             queue.append(
                 {
                     "card_id": card["card_id"],
@@ -55,6 +83,13 @@ def get_review_queue() -> list[dict]:
                     "spoken_lemma": clean_spoken_lemma(card["card_headword"]),
                     "translation": card["card_translation"],
                     "due_at": card["due_at"],
+                    "recall_streak": prev_streak,
+                    "interval_minutes": prev_interval,
+                    "next_intervals": {
+                        "again": {"minutes": 10, "label": _format_interval_label(10)},
+                        "hard": {"minutes": DAY, "label": _format_interval_label(DAY)},
+                        "good": {"minutes": good_minutes, "label": _format_interval_label(good_minutes)},
+                    },
                     "sentence_index": (card["rev_count"] % len(sents)) + 1,
                     "sentence_total": len(sents),
                     "sentence": chosen,

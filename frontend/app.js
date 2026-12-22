@@ -80,6 +80,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   window.DuApp.vocabRadar?.init();
   window.DuApp.pipExport?.init();
   await loadCards();
+  refreshReviewBadge();
 });
 
 function applyUITheme(theme) {
@@ -119,26 +120,8 @@ function bindUIEvents() {
   // Вкладки режимів
   document.querySelectorAll(".tab-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
       const tab = btn.dataset.tab;
-      if (state.activeTab === "review") {
-        review.request++;
-        stopCurrentAudio();
-        hidePopupImmediate();
-      }
-      state.activeTab = tab;
-
-      const studying = tab === "all";
-      document.getElementById("study-view").classList.toggle("hidden", !studying);
-      document.getElementById("study-controls").classList.toggle("hidden", !studying);
-      document.getElementById("ui-switcher")?.classList.toggle("hidden", !studying);
-      document.getElementById("workbench-view")?.classList.toggle("hidden", tab !== "workbench");
-      document.getElementById("grammar-labs-view")?.classList.toggle("hidden", tab !== "grammar_labs");
-      document.getElementById("vocab-db-view")?.classList.toggle("hidden", tab !== "vocab_db");
-      document.getElementById("builder-view").classList.toggle("hidden", tab !== "builder");
-      document.getElementById("review-view").classList.toggle("hidden", tab !== "review");
-      syncDockVisibility();
+      activateTab(tab);
 
       if (tab === "review") {
         stopPodcastPlayback();
@@ -150,9 +133,7 @@ function bindUIEvents() {
         window.DuApp.grammarLabs?.load();
       } else if (tab === "vocab_db") {
         window.DuApp.vocabRadar?.load();
-      } else if (studying) {
-        state.selectedCategory = "all";
-        categorySelect.value = "all";
+      } else if (tab === "all") {
         loadCards();
       }
     });
@@ -298,6 +279,9 @@ function bindUIEvents() {
 
 // Завантаження карток з бекенду
 async function loadCards() {
+  state.cardsRequestId = (state.cardsRequestId || 0) + 1;
+  const reqId = state.cardsRequestId;
+
   const params = new URLSearchParams();
   if (state.selectedPackType === "word_list" || state.selectedPackType === "grammar_topic") {
     params.set("pack_type", state.selectedPackType);
@@ -309,23 +293,34 @@ async function loadCards() {
     params.set("search", state.searchQuery);
   }
 
-  const res = await fetch(`/api/cards?${params.toString()}`);
-  const data = await res.json();
+  try {
+    const res = await fetch(`/api/cards?${params.toString()}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (reqId !== state.cardsRequestId) return;
 
-  state.cards = data.cards || [];
-  state.categories = data.categories || [];
-  document.getElementById("count-all").textContent = data.total_cards || 0;
-  window.DuApp.workbench?.syncCategories(state.categories);
+    state.cards = data.cards || [];
+    state.categories = data.categories || [];
+    document.getElementById("count-all").textContent = data.total_cards || 0;
+    window.DuApp.workbench?.syncCategories(state.categories);
 
-  if (state.focusedCardIndex >= state.cards.length) {
-    state.focusedCardIndex = 0;
+    if (state.focusedCardIndex >= state.cards.length) {
+      state.focusedCardIndex = 0;
+    }
+
+    renderCategoryOptions();
+    renderCards();
+    renderFocusSidebar();
+    syncFocusModeVisibility();
+    rebuildPlaylist();
+  } catch (err) {
+    if (reqId !== state.cardsRequestId) return;
+    cardsGrid.innerHTML = `
+      <div class="builder-header-card" style="grid-column: 1 / -1;">
+        <h3>⚠️ Не вдалося завантажити картки</h3>
+        <p>${escapeHtml(err.message || "Перевір з'єднання з локальним сервером.")}</p>
+      </div>`;
   }
-
-  renderCategoryOptions();
-  renderCards();
-  renderFocusSidebar();
-  syncFocusModeVisibility();
-  rebuildPlaylist();
 }
 
 function renderCategoryOptions() {
@@ -383,7 +378,13 @@ function syncFocusModeVisibility() {
   }
 
   document.querySelectorAll(".focus-word-item").forEach((el, idx) => {
-    el.classList.toggle("active", idx === state.focusedCardIndex);
+    const active = idx === state.focusedCardIndex;
+    el.classList.toggle("active", active);
+    if (active && state.uiTheme === "v2" && state.activeTab === "all") {
+      try {
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      } catch (_) {}
+    }
   });
 
   document.querySelectorAll(".focus-dot").forEach((el, idx) => {
@@ -406,7 +407,7 @@ function renderCards() {
     cardsGrid.innerHTML = `
       <div class="builder-header-card" style="grid-column: 1 / -1;">
         <h3>Карток за цим фільтром не знайдено</h3>
-        <p>Спробуйте змінити категорію або перейдіть у вкладку «➕ Додати слова», щоб створити нові матеріали.</p>
+        <p>Спробуйте змінити категорію або перейдіть у вкладку «➕ AI &amp; MP3», щоб створити нові матеріали.</p>
       </div>`;
     return;
   }
@@ -874,8 +875,12 @@ function fallbackBrowserTTS(text, lang = "de-DE", slow = false) {
   });
 }
 
-async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false) {
-  stopCurrentAudio();
+async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false, fromPodcast = false) {
+  if (!fromPodcast && state.isPlayingPodcast) {
+    stopPodcastPlayback();
+  } else {
+    stopCurrentAudio();
+  }
   const request = state.audioRequest;
   try {
     const res = await fetch("/api/tts", {
@@ -895,24 +900,27 @@ async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false
   }
 }
 
-async function playSentenceAudio(sent, kind = "de_normal") {
+async function playSentenceAudio(sent, kind = "de_normal", fromPodcast = false) {
+  if (!fromPodcast && state.isPlayingPodcast) {
+    stopPodcastPlayback();
+  }
   if (kind === "de_normal") {
     if (sent.audio_de_normal) {
       await playAudioUrl(sent.audio_de_normal, sent.de, "de-DE", false);
     } else {
-      await playSingleTTS(sent.de, "de", false);
+      await playSingleTTS(sent.de, "de", false, false, fromPodcast);
     }
   } else if (kind === "de_slow") {
     if (sent.audio_de_slow) {
       await playAudioUrl(sent.audio_de_slow, sent.de, "de-DE", true);
     } else {
-      await playSingleTTS(sent.de, "de", true);
+      await playSingleTTS(sent.de, "de", true, false, fromPodcast);
     }
   } else if (kind === "uk") {
     if (sent.audio_uk) {
       await playAudioUrl(sent.audio_uk, sent.uk, "uk-UA", false);
     } else {
-      await playSingleTTS(sent.uk, "uk", false);
+      await playSingleTTS(sent.uk, "uk", false, false, fromPodcast);
     }
   }
 }
@@ -1111,7 +1119,7 @@ async function startPodcastPlayback() {
           item,
           `🎲 Слово ${wordNum}/${wordTotal} · Речення ${sentNum}/${sentTotal} (${item.sentence.level})`
         );
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
 
         // Коротка пауза між 3 реченнями одного слова, і трохи відчутніша перед новим словом
@@ -1124,7 +1132,7 @@ async function startPodcastPlayback() {
         }
       } else if (pattern === "micro_pimsleur") {
         updateDockDisplay(item, "🇺🇦 1/4 · Слухаємо переклад");
-        await playSentenceAudio(item.sentence, "uk");
+        await playSentenceAudio(item.sentence, "uk", true);
         if (signal.aborted) break;
 
         const recallSecs = Math.max(2, Math.round(pauseSec));
@@ -1135,17 +1143,17 @@ async function startPodcastPlayback() {
 
         const cueWord = item.spokenLemma || item.headword;
         updateDockDisplay(item, `🔑 3/4 · Підказка слова: ${cueWord}`);
-        await playSingleTTS(cueWord, "de", false, true);
+        await playSingleTTS(cueWord, "de", false, true, true);
         if (signal.aborted) break;
         await waitAbortable(Math.max(1500, pauseMs), signal);
 
         updateDockDisplay(item, "🇩🇪 4/4 · Перевірка: повне речення (1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
       } else if (pattern === "recall") {
         updateDockDisplay(item, "🇺🇦 1/4 · Слухаємо переклад");
-        await playSentenceAudio(item.sentence, "uk");
+        await playSentenceAudio(item.sentence, "uk", true);
         if (signal.aborted) break;
 
         const recallSecs = Math.max(1, Math.round(pauseSec));
@@ -1155,42 +1163,42 @@ async function startPodcastPlayback() {
         }
 
         updateDockDisplay(item, "🐢 3/4 · Німецька (повільно 0.8x)");
-        await playSentenceAudio(item.sentence, "de_slow");
+        await playSentenceAudio(item.sentence, "de_slow", true);
         if (signal.aborted) break;
         await waitAbortable(900, signal);
 
         updateDockDisplay(item, "🇩🇪 4/4 · Німецька (природно 1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
       } else if (pattern === "immersion") {
         updateDockDisplay(item, "🇩🇪 1/3 · Німецька (1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(700, signal);
 
         updateDockDisplay(item, "🇺🇦 2/3 · Український переклад");
-        await playSentenceAudio(item.sentence, "uk");
+        await playSentenceAudio(item.sentence, "uk", true);
         if (signal.aborted) break;
         await waitAbortable(700, signal);
 
         updateDockDisplay(item, "🇩🇪 3/3 · Закріплення (1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
       } else if (pattern === "de_only") {
         updateDockDisplay(item, "🐢 1/2 · Німецька (0.8x)");
-        await playSentenceAudio(item.sentence, "de_slow");
+        await playSentenceAudio(item.sentence, "de_slow", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
 
         updateDockDisplay(item, "🇩🇪 2/2 · Німецька (1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
       } else {
         updateDockDisplay(item, "🇩🇪 Німецька (1.0x)");
-        await playSentenceAudio(item.sentence, "de_normal");
+        await playSentenceAudio(item.sentence, "de_normal", true);
         if (signal.aborted) break;
         await waitAbortable(pauseMs, signal);
       }
@@ -1438,6 +1446,177 @@ function bindReviewEvents() {
   });
 }
 
+function activateTab(tab) {
+  const btn = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
+  if (!btn) return;
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  btn.classList.add("active");
+  if (state.activeTab === "review" && tab !== "review") {
+    review.request++;
+    stopCurrentAudio();
+    hidePopupImmediate();
+  }
+  state.activeTab = tab;
+
+  const studying = tab === "all";
+  document.getElementById("study-view").classList.toggle("hidden", !studying);
+  document.getElementById("study-controls").classList.toggle("hidden", !studying);
+  document.getElementById("ui-switcher")?.classList.toggle("hidden", !studying);
+  document.getElementById("workbench-view")?.classList.toggle("hidden", tab !== "workbench");
+  document.getElementById("grammar-labs-view")?.classList.toggle("hidden", tab !== "grammar_labs");
+  document.getElementById("vocab-db-view")?.classList.toggle("hidden", tab !== "vocab_db");
+  document.getElementById("builder-view").classList.toggle("hidden", tab !== "builder");
+  document.getElementById("review-view").classList.toggle("hidden", tab !== "review");
+  syncDockVisibility();
+}
+
+async function jumpToTarget(target) {
+  if (!target) return;
+  if (target.kind === "workbench" && target.exercise_key) {
+    activateTab("workbench");
+    await window.DuApp.workbench?.jumpToItem(target.exercise_key, target.item_key);
+  } else if (target.kind === "grammar" && target.module_slug) {
+    activateTab("grammar_labs");
+    await window.DuApp.grammarLabs?.jumpToItem(target.module_slug, target.sub_slug, target.item_key);
+  }
+}
+
+async function refreshReviewBadge() {
+  try {
+    const res = await fetch("/api/progress/dashboard", { cache: "no-store" });
+    if (!res.ok) return null;
+    const dash = await res.json();
+    const badge = document.getElementById("count-review");
+    if (badge) {
+      const due = dash.review_due_count || 0;
+      const z = dash.zashkvar_count || 0;
+      if (due === 0 && z === 0) {
+        badge.classList.add("hidden");
+      } else {
+        badge.classList.remove("hidden");
+        badge.textContent = z > 0 ? `${due} · 🔴${z}` : String(due);
+      }
+    }
+    return dash;
+  } catch (_) {
+    return null;
+  }
+}
+
+function renderProgressDashboard(dash) {
+  const box = document.getElementById("review-dashboard");
+  if (!box || !dash) return;
+  const firstZ = (dash.zashkvars || [])[0] || null;
+
+  const zListHtml = (dash.zashkvars || []).length
+    ? `
+      <div style="margin-top:12px;">
+        <div class="wb-header-bar">
+          <strong>🔴 Зашквари — почни саме з них (відповів правильно → зашквар закривається):</strong>
+          ${firstZ ? `<button type="button" class="btn-primary btn-sm" id="dash-start-zashkvar">🎯 Почати із зашквару →</button>` : ""}
+        </div>
+        <div class="zashkvar-list">
+          ${dash.zashkvars
+            .slice(0, 6)
+            .map(
+              (z, i) => `
+            <div class="zashkvar-row">
+              <div>
+                <strong>${escapeHtml(z.label)}</strong>
+                ${z.word_lemma ? ` · <span class="vdb-form-chip">${escapeHtml(z.word_lemma)}</span>` : ""}
+                ${
+                  z.snippet
+                    ? `<div class="vdb-form-sub" style="margin-top:2px;">«${escapeHtml(z.snippet)}»</div>`
+                    : z.grammar_tag && !z.label.includes(z.grammar_tag)
+                      ? `<span class="vdb-form-sub"> ${escapeHtml(z.grammar_tag)}</span>`
+                      : ""
+                }
+              </div>
+              <button type="button" class="btn-secondary btn-sm" data-z-idx="${i}">Перездати →</button>
+            </div>`
+            )
+            .join("")}
+        </div>
+      </div>`
+    : `<p class="panel-hint" style="margin-top:8px;">🎉 Активних зашкварів немає! Усі проблемні завдання закрито.</p>`;
+
+  const wordRowsHtml = (dash.word_mastery || [])
+    .map((w, i) => {
+      let badge = `<span class="item-status-badge">🌱 ${w.passed_items}/${w.total_items}</span>`;
+      let actionBtn = "";
+      if (w.stage === "mastered") {
+        badge = `<span class="item-status-badge status-passed">✅ Засвоєно (${w.passed_items}/${w.total_items})</span>`;
+      } else if (w.stage === "zashkvar" && w.first_fail) {
+        badge = `<span class="item-status-badge status-failed">🔴 ${w.failed_items} зашкв. · ${w.passed_items}/${w.total_items}</span>`;
+        actionBtn = `<button type="button" class="btn-secondary btn-sm" data-wm-fail="${i}">Перездати зашквар →</button>`;
+      } else if (w.next_pending) {
+        badge = `<span class="item-status-badge status-due">🔥 ${w.passed_items}/${w.total_items} вправ</span>`;
+        actionBtn = `<button type="button" class="btn-secondary btn-sm" data-wm-next="${i}">Продовжити →</button>`;
+      }
+      return `
+        <div class="word-mastery-row">
+          <div>
+            <strong>${escapeHtml(w.headword)}</strong>
+            ${w.translation ? `<span class="vdb-form-sub"> — ${escapeHtml(w.translation)}</span>` : ""}
+          </div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="wm-progress-bar"><span class="wm-progress-fill ${w.failed_items > 0 ? "has-fail" : ""}" style="width:${w.percent}%;"></span></span>
+            ${badge}
+            ${actionBtn}
+          </div>
+        </div>`;
+    })
+    .join("");
+
+  box.innerHTML = `
+    <div class="wb-header-bar">
+      <div>
+        <div class="panel-step-badge">Мій прогрес · Слово засвоєне = усі його вправи пройдені без зашкварів</div>
+      </div>
+    </div>
+    <div class="progress-kpi-grid">
+      <div class="progress-kpi-tile">
+        <span class="progress-kpi-label">🔁 Карток до повтору сьогодні</span>
+        <span class="progress-kpi-value">${dash.review_due_count}</span>
+      </div>
+      <div class="progress-kpi-tile ${dash.zashkvar_count > 0 ? "kpi-alert" : ""}">
+        <span class="progress-kpi-label">🔴 Зашкварів до перездачі</span>
+        <span class="progress-kpi-value">${dash.zashkvar_count}</span>
+      </div>
+      <div class="progress-kpi-tile">
+        <span class="progress-kpi-label">✅ Засвоєно слів (усі вправи)</span>
+        <span class="progress-kpi-value">${dash.words_mastered_count} / ${dash.words_active_count}</span>
+      </div>
+      <div class="progress-kpi-tile">
+        <span class="progress-kpi-label">📚 Граматика (пройдено)</span>
+        <span class="progress-kpi-value">${dash.grammar_passed_items} / ${dash.grammar_total_items}</span>
+      </div>
+    </div>
+    ${zListHtml}
+    ${
+      wordRowsHtml
+        ? `<details style="margin-top:10px;">
+            <summary class="complexity-summary"><span class="complexity-arrow">▶</span><strong>📊 Прогрес по кожному активному слову (${dash.words_active_count})</strong></summary>
+            <div class="word-mastery-list">${wordRowsHtml}</div>
+          </details>`
+        : ""
+    }
+  `;
+
+  box.querySelector("#dash-start-zashkvar")?.addEventListener("click", () => jumpToTarget(firstZ));
+  box.querySelectorAll("[data-z-idx]").forEach((btn) => {
+    btn.addEventListener("click", () => jumpToTarget(dash.zashkvars[Number(btn.dataset.zIdx)]));
+  });
+  box.querySelectorAll("[data-wm-fail]").forEach((btn) => {
+    const w = dash.word_mastery[Number(btn.dataset.wmFail)];
+    btn.addEventListener("click", () => jumpToTarget(w?.first_fail));
+  });
+  box.querySelectorAll("[data-wm-next]").forEach((btn) => {
+    const w = dash.word_mastery[Number(btn.dataset.wmNext)];
+    btn.addEventListener("click", () => jumpToTarget(w?.next_pending));
+  });
+}
+
 function showReviewPrompt(focus = false) {
   const audioMode = document.getElementById("review-mode").value === "audio";
   const prompt = document.getElementById("review-prompt");
@@ -1448,6 +1627,14 @@ function showReviewPrompt(focus = false) {
       : "";
     lvlBadge.classList.toggle("hidden", !review.current);
   }
+  const ni = review.current?.next_intervals || {};
+  const againBtn = document.querySelector('#review-ratings button[data-rating="again"]');
+  const hardBtn = document.querySelector('#review-ratings button[data-rating="hard"]');
+  const goodBtn = document.querySelector('#review-ratings button[data-rating="good"]');
+  if (againBtn) againBtn.textContent = ni.again ? `❌ Не згадав (${ni.again.label})` : "Не згадав";
+  if (hardBtn) hardBtn.textContent = ni.hard ? `😅 Важко (${ni.hard.label})` : "Важко";
+  if (goodBtn) goodBtn.textContent = ni.good ? `✅ Згадав (${ni.good.label})` : "Згадав";
+
   prompt.textContent = audioMode ? "" : review.current?.sentence.de || "";
   prompt.classList.toggle("hidden", audioMode);
   document.getElementById("review-exercise").classList.toggle("hidden", !review.current);
@@ -1455,6 +1642,9 @@ function showReviewPrompt(focus = false) {
   document.getElementById("review-answer").replaceChildren();
   document.getElementById("review-ratings").classList.add("hidden");
   document.getElementById("review-reveal").classList.remove("hidden");
+  if (audioMode && review.current) {
+    playSentenceAudio(review.current.sentence);
+  }
   if (focus && review.current) {
     document.getElementById(audioMode ? "review-audio" : "review-reveal").focus();
   }
@@ -1471,13 +1661,18 @@ async function loadReview(focus = false) {
   refresh.classList.add("hidden");
   status.textContent = "Завантажуємо чергу…";
   showReviewPrompt();
+  refreshReviewBadge().then((dash) => {
+    if (dash) renderProgressDashboard(dash);
+  });
   try {
     const response = await fetch("/api/review/queue", { cache: "no-store" });
     if (!response.ok) throw new Error("Не вдалося завантажити чергу.");
     const { queue } = await response.json();
     if (request !== review.request) return;
     review.current = queue[0] ?? null;
-    status.textContent = review.current ? "Пригадайте зміст речення." : "Зараз немає карток до повторення.";
+    status.textContent = review.current
+      ? `У черзі залишилось: ${queue.length}. Пригадайте зміст речення.`
+      : "✅ Усі картки на сьогодні повторено!";
     showReviewPrompt(focus);
   } catch (_) {
     if (request !== review.request) return;
@@ -1527,13 +1722,17 @@ function escapeAttr(str) {
 }
 
 // Спільний інтерфейс для підмодулів Комбайна
-window.DuApp.playSingleTTS = playSingleTTS;
+window.DuApp.playSingleTTS = (text, lang = "de", slow = false, cleanLemma = false) =>
+  playSingleTTS(text, lang, slow, cleanLemma, false);
 window.DuApp.playUrlOrTts = async function (url, fallbackText, lang = "de", slow = false) {
+  if (state.isPlayingPodcast) stopPodcastPlayback();
   if (url) {
     await playAudioUrl(url, fallbackText, lang === "de" ? "de-DE" : "uk-UA", slow);
   } else {
-    await playSingleTTS(fallbackText, lang, slow, false);
+    await playSingleTTS(fallbackText, lang, slow, false, false);
   }
 };
 window.DuApp.renderInteractiveSentence = renderInteractiveSentence;
 window.DuApp.reloadCards = loadCards;
+window.DuApp.jumpToTarget = jumpToTarget;
+window.DuApp.refreshReviewBadge = refreshReviewBadge;

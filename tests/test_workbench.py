@@ -155,3 +155,64 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         weihn = self.client.get("/api/words?search=Weihnachten").json()["words"]
         self.assertTrue(weihn)
         self.assertEqual(weihn[0]["pos"], "noun")
+
+    def test_api_validation_manual_status_dedup_and_grammar_full_de(self):
+        import re
+
+        self.assertEqual(self.client.get("/api/health").json(), {"ok": True})
+
+        # 404 / 422 на неіснуючі ID та невалідні параметри
+        self.assertEqual(self.client.patch("/api/words/999999", json={"status": "mastered"}).status_code, 404)
+        self.assertEqual(self.client.patch("/api/cards/999999", json={"mastery_level": 2}).status_code, 404)
+        self.assertEqual(self.client.patch("/api/words/1", json={"status": "invalid_val"}).status_code, 422)
+        self.assertEqual(self.client.get("/api/export-mp3?pattern=evil/../path").status_code, 422)
+        self.assertEqual(self.client.post("/api/tts", json={"text": "Hallo", "lang": "fr"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/tts", json={"text": "   ", "lang": "de"}).status_code, 400)
+
+        # Ручний статус слова не перезаписується після повторного sync_master_vocabulary
+        self.client.post("/api/words/sync")
+        words = self.client.get("/api/words?search=Schlüssel").json()["words"]
+        self.assertTrue(words)
+        wid = words[0]["id"]
+        self.assertEqual(self.client.patch(f"/api/words/{wid}", json={"status": "backlog"}).status_code, 200)
+        self.client.post("/api/words/sync")
+        after_sync = [w for w in self.client.get("/api/words?search=Schlüssel").json()["words"] if w["id"] == wid]
+        self.assertEqual(after_sync[0]["status"], "backlog")
+
+        # Дедуплікація Фрази з життя
+        lp1 = self.client.post(
+            "/api/live-phrase",
+            json={"de": "Ich bin heute ruhig.", "uk": "Я сьогодні спокійний.", "generate_tts": False},
+        ).json()
+        lp2 = self.client.post(
+            "/api/live-phrase",
+            json={"de": "ich bin heute ruhig.", "uk": "Я сьогодні спокійний.", "generate_tts": False},
+        ).json()
+        self.assertFalse(lp1["result"]["duplicate"])
+        self.assertTrue(lp2["result"]["duplicate"])
+        self.assertEqual(lp1["result"]["sentence_id"], lp2["result"]["sentence_id"])
+
+        # Стеля B1 у промпт-білдері (без B1–B2)
+        prompt_text = self.client.post(
+            "/api/build-prompt",
+            json={"mode": "word_list", "category_name": "Тест", "user_input": "der Tisch"},
+        ).json()["prompt"]
+        self.assertNotIn("B1–B2", prompt_text)
+
+        # Контракт озвучки для всіх 10 граматичних модулів (усі 129 завдань мають чистий full_de)
+        mods = self.client.get("/api/grammar/modules").json()["modules"]
+        total_checked = 0
+        for m in mods:
+            detail = self.client.get(f"/api/grammar/modules/{m['slug']}").json()
+            for sub in detail["sub_exercises"]:
+                for it in sub["items"]:
+                    full_de = it.get("full_de", "")
+                    self.assertGreaterEqual(len(full_de), 6, f"Short full_de in {m['slug']}/{sub['slug']}: {full_de!r}")
+                    self.assertNotIn("___", full_de, f"Unfilled gap in {m['slug']}/{sub['slug']}: {full_de!r}")
+                    self.assertNotIn("→", full_de, f"Arrow in {m['slug']}/{sub['slug']}: {full_de!r}")
+                    self.assertIsNone(
+                        re.search(r"[А-Яа-яІіЇїЄєҐґ]", full_de),
+                        f"Cyrillic leaked into TTS in {m['slug']}/{sub['slug']}: {full_de!r}",
+                    )
+                    total_checked += 1
+        self.assertGreaterEqual(total_checked, 125)

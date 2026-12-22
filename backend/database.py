@@ -2,7 +2,7 @@ import json
 import re
 import sqlite3
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
@@ -26,20 +26,27 @@ GRAMMAR_MODULES_SEED = [
     ("articles", "6. Артиклі, рід і відмінки", "der/die/das у Nom/Akk/Dat/Gen, пастка die→der у Dativ, прикметники", "🎯", 6),
     ("wechsel", "7. Wechselpräpositionen (Wo? vs Wohin?)", "liegen/legen, stehen/stellen, in die vs in den, локації", "🧭", 7),
     ("prefixes", "8. Префікси дієслів (Trennbar / Untrennbar)", "auf-/zu-/an-/ausmachen, де ge- у Perfekt, злипання у підрядному", "🧩", 8),
-    ("reflexive", "9. Зворотні дієслова (sich)", "mich/dich/sich/uns/euch, позиція sich, Akkusativ vs Dativ (mir)", "🪞", 9),
+    ("reflexive", "9. Зворотні дієслова (sich)", "mich/dich/sich/uns/euch, позиція sich, Akkusativ vs Dativ (mir)", "🔄", 9),
     ("pronouns", "10. Особові, присвійні та зворотні займенники", "ich/mich/mir, mein/meinen/meinem, sich/mich/mir у контексті", "👥", 10),
 ]
+
+_INITIALIZED_DB_PATHS: set[str] = set()
 
 
 def get_connection() -> sqlite3.Connection:
     prepare_storage()
-    conn = sqlite3.connect(str(DB_PATH))
+    conn = sqlite3.connect(str(DB_PATH), timeout=5.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA busy_timeout = 5000;")
     conn.execute("PRAGMA foreign_keys = ON;")
     return conn
 
 
 def init_db() -> None:
+    db_key = str(Path(DB_PATH).resolve())
+    if db_key in _INITIALIZED_DB_PATHS and Path(DB_PATH).exists():
+        return
     conn = get_connection()
     with conn:
         conn.executescript(
@@ -202,8 +209,36 @@ def init_db() -> None:
                 is_correct INTEGER NOT NULL DEFAULT 1,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS item_progress (
+                item_key TEXT PRIMARY KEY,
+                exercise_type TEXT NOT NULL,
+                module_slug TEXT DEFAULT '',
+                word_lemma TEXT DEFAULT '',
+                grammar_tag TEXT DEFAULT '',
+                attempts INTEGER NOT NULL DEFAULT 0,
+                correct_count INTEGER NOT NULL DEFAULT 0,
+                fail_count INTEGER NOT NULL DEFAULT 0,
+                streak INTEGER NOT NULL DEFAULT 0,
+                needs_review INTEGER NOT NULL DEFAULT 0,
+                last_seen_at TEXT NOT NULL,
+                next_due_at TEXT NOT NULL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_sentences_card_id ON sentences(card_id);
+            CREATE INDEX IF NOT EXISTS idx_sentence_words_word_id ON sentence_words(word_id);
+            CREATE INDEX IF NOT EXISTS idx_word_modules_slug ON word_modules(module_slug);
+            CREATE INDEX IF NOT EXISTS idx_review_history_card_id ON review_history(card_id);
+            CREATE INDEX IF NOT EXISTS idx_error_log_type_tag ON error_log(exercise_type, grammar_tag);
+            CREATE INDEX IF NOT EXISTS idx_item_progress_due ON item_progress(needs_review, next_due_at);
+            CREATE INDEX IF NOT EXISTS idx_item_progress_mod ON item_progress(module_slug, needs_review);
+            CREATE INDEX IF NOT EXISTS idx_item_progress_word ON item_progress(word_lemma, needs_review);
             """
         )
+        # Легка міграція для збереження ручного статусу слова
+        word_cols = {r["name"] for r in conn.execute("PRAGMA table_info(words)").fetchall()}
+        if "status_manual" not in word_cols:
+            conn.execute("ALTER TABLE words ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")
         for slug, title, subtitle, icon, order in GRAMMAR_MODULES_SEED:
             conn.execute(
                 """
@@ -218,6 +253,7 @@ def init_db() -> None:
                 (slug, title, subtitle, icon, order),
             )
     conn.close()
+    _INITIALIZED_DB_PATHS.add(db_key)
 
 
 def sync_master_vocabulary() -> dict[str, int]:
@@ -350,6 +386,7 @@ def sync_master_vocabulary() -> dict[str, int]:
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active_cards', ?, ?)
                 ON CONFLICT(lemma) DO UPDATE SET
                     status = CASE
+                        WHEN words.status_manual = 1 THEN words.status
                         WHEN excluded.status = 'mastered' THEN 'mastered'
                         WHEN words.status = 'backlog' THEN 'learning'
                         ELSE words.status
@@ -790,9 +827,16 @@ def get_dictionary_words(
 
 
 def update_word_record(word_id: int, status: Optional[str] = None, is_favorite: Optional[int] = None) -> bool:
+    init_db()
     with closing(get_connection()) as conn, conn:
+        exists = conn.execute("SELECT 1 FROM words WHERE id = ?", (word_id,)).fetchone()
+        if not exists:
+            return False
         if status in {"backlog", "learning", "mastered"}:
-            conn.execute("UPDATE words SET status = ? WHERE id = ?", (status, word_id))
+            conn.execute(
+                "UPDATE words SET status = ?, status_manual = 1 WHERE id = ?",
+                (status, word_id),
+            )
         if is_favorite is not None:
             conn.execute("UPDATE words SET is_favorite = ? WHERE id = ?", (int(bool(is_favorite)), word_id))
     return True
@@ -801,11 +845,25 @@ def update_word_record(word_id: int, status: Optional[str] = None, is_favorite: 
 def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str = "") -> Dict[str, Any]:
     """Додає «Фразу з життя» як живу картку/речення і автоматично індексує перехресні слова зі словника."""
     init_db()
+    clean_de = de_text.strip()
+    clean_uk = uk_text.strip()
     now = datetime.now().isoformat(timespec="seconds")
     category = "⚡ Фрази з життя"
-    headword = focus_word.strip() or (de_text.strip()[:38] + ("…" if len(de_text.strip()) > 38 else ""))
+    headword = focus_word.strip() or (clean_de[:38] + ("…" if len(clean_de) > 38 else ""))
 
     with closing(get_connection()) as conn, conn:
+        existing_sent = conn.execute(
+            "SELECT id, card_id FROM sentences WHERE LOWER(TRIM(de)) = LOWER(?)",
+            (clean_de,),
+        ).fetchone()
+        if existing_sent:
+            return {
+                "card_id": existing_sent["card_id"],
+                "sentence_id": existing_sent["id"],
+                "matched_tokens": 0,
+                "duplicate": True,
+            }
+
         pack_row = conn.execute(
             "SELECT id FROM packs WHERE pack_title = ? AND category = ?",
             (category, category),
@@ -830,30 +888,49 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
                 INSERT INTO cards (pack_id, headword, translation, category, pack_type, part_of_speech, created_at)
                 VALUES (?, ?, ?, ?, 'word_list', 'phrase', ?)
                 """,
-                (pack_id, headword, uk_text.strip(), category, now),
+                (pack_id, headword, clean_uk, category, now),
             ).lastrowid
 
         notes = [note.strip()] if note.strip() else ["Додано власноруч із живого контексту."]
-        # Автоматично знаходимо знайомі слова зі словника всередині речення для підкреслення
-        word_rows = conn.execute("SELECT id, lemma, spoken_lemma, pos, gender, translation, popup_json FROM words").fetchall()
+        # Автоматично знаходимо знайомі слова зі словника (включно з відмінюваними формами) для підкреслення
+        word_rows = conn.execute(
+            "SELECT id, lemma, spoken_lemma, pos, gender, translation, morphology_json, popup_json FROM words"
+        ).fetchall()
         by_bare: dict[str, sqlite3.Row] = {}
         for wr in word_rows:
             bare = re.sub(r"^(der|die|das)\s+", "", wr["spoken_lemma"], flags=re.IGNORECASE).strip()
             if len(bare) >= 3:
                 by_bare[bare.lower()] = wr
+            try:
+                morph = json.loads(wr["morphology_json"] or "{}")
+            except Exception:
+                morph = {}
+            for mkey in ("praesens_er", "praeteritum", "perfekt", "plural"):
+                mval = str(morph.get(mkey) or "").strip()
+                if not mval:
+                    continue
+                mtoks = re.findall(r"[A-Za-zÄÖÜäöüß]+", mval)
+                if mtoks:
+                    cand = mtoks[-1].lower()
+                    if len(cand) >= 3 and cand not in {"hat", "ist", "sich", "der", "die", "das"} and cand not in by_bare:
+                        by_bare[cand] = wr
 
         tokens = []
-        for token_str in re.findall(r"[A-Za-zÄÖÜäöüß\-]+", de_text):
+        for token_str in re.findall(r"[A-Za-zÄÖÜäöüß\-]+", clean_de):
             low = token_str.lower()
             match = by_bare.get(low)
             if match:
-                pos_tag = "verb"
-                if match["pos"] == "noun":
+                mpos = match["pos"]
+                if mpos == "noun":
                     pos_tag = f"noun_{match['gender'] or 'm'}"
-                elif match["pos"] == "connector":
+                elif mpos == "verb":
+                    pos_tag = "verb"
+                elif mpos in {"connector", "question"}:
                     pos_tag = "conj"
+                else:
+                    pos_tag = mpos or "conj"
                 popup = json.loads(match["popup_json"]) if match["popup_json"] != "{}" else {
-                    "type": "noun" if match["pos"] == "noun" else "conj",
+                    "type": "noun" if mpos == "noun" else "conj",
                     "singular_nom": match["spoken_lemma"],
                     "plural_nom": "—",
                     "title": f"{match['spoken_lemma']} — {match['translation']}",
@@ -874,8 +951,8 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
             """,
             (
                 card_id,
-                de_text.strip(),
-                uk_text.strip(),
+                clean_de,
+                clean_uk,
                 json.dumps(["Фраза з життя"], ensure_ascii=False),
                 json.dumps(notes, ensure_ascii=False),
                 json.dumps(tokens, ensure_ascii=False),
@@ -883,7 +960,7 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
         ).lastrowid
 
     sync_master_vocabulary()
-    return {"card_id": card_id, "sentence_id": sent_id, "matched_tokens": len(tokens)}
+    return {"card_id": card_id, "sentence_id": sent_id, "matched_tokens": len(tokens), "duplicate": False}
 
 
 def record_exercise_attempt(
@@ -892,16 +969,140 @@ def record_exercise_attempt(
     module_slug: str = "",
     word_lemma: str = "",
     grammar_tag: str = "",
-) -> None:
+    item_key: str = "",
+    revealed: bool = False,
+) -> Dict[str, Any]:
     init_db()
-    now = datetime.now().isoformat(timespec="seconds")
+    now_dt = datetime.now(timezone.utc)
+    now_iso = now_dt.isoformat(timespec="seconds")
+    effective_ok = bool(is_correct) and not bool(revealed)
+    norm_lemma = normalize_lemma(word_lemma) if word_lemma else ""
+
+    item_state: Dict[str, Any] = {}
     with closing(get_connection()) as conn, conn:
         conn.execute(
             """
             INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
             VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (exercise_type, module_slug, word_lemma, grammar_tag, 1 if is_correct else 0, now),
+            (exercise_type, module_slug, word_lemma, grammar_tag, 1 if effective_ok else 0, now_iso),
+        )
+
+        if item_key:
+            prev = conn.execute(
+                "SELECT attempts, correct_count, fail_count, streak FROM item_progress WHERE item_key = ?",
+                (item_key,),
+            ).fetchone()
+            attempts = (prev["attempts"] if prev else 0) + 1
+            correct_count = (prev["correct_count"] if prev else 0) + (1 if effective_ok else 0)
+            fail_count = (prev["fail_count"] if prev else 0) + (0 if effective_ok else 1)
+
+            if effective_ok:
+                streak = (prev["streak"] if prev else 0) + 1
+                needs_review = 0
+                days = 3 if streak == 1 else (14 if streak == 2 else 45)
+                next_due_iso = (now_dt + timedelta(days=days)).isoformat(timespec="seconds")
+            else:
+                streak = 0
+                needs_review = 1
+                next_due_iso = now_iso
+
+            conn.execute(
+                """
+                INSERT INTO item_progress (
+                    item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                    attempts, correct_count, fail_count, streak, needs_review,
+                    last_seen_at, next_due_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(item_key) DO UPDATE SET
+                    exercise_type = excluded.exercise_type,
+                    module_slug = CASE WHEN excluded.module_slug != '' THEN excluded.module_slug ELSE item_progress.module_slug END,
+                    word_lemma = CASE WHEN excluded.word_lemma != '' THEN excluded.word_lemma ELSE item_progress.word_lemma END,
+                    grammar_tag = CASE WHEN excluded.grammar_tag != '' THEN excluded.grammar_tag ELSE item_progress.grammar_tag END,
+                    attempts = excluded.attempts,
+                    correct_count = excluded.correct_count,
+                    fail_count = excluded.fail_count,
+                    streak = excluded.streak,
+                    needs_review = excluded.needs_review,
+                    last_seen_at = excluded.last_seen_at,
+                    next_due_at = excluded.next_due_at
+                """,
+                (
+                    item_key,
+                    exercise_type,
+                    module_slug,
+                    norm_lemma or word_lemma,
+                    grammar_tag,
+                    attempts,
+                    correct_count,
+                    fail_count,
+                    streak,
+                    needs_review,
+                    now_iso,
+                    next_due_iso,
+                ),
+            )
+            item_state = {
+                "item_key": item_key,
+                "status": "passed" if effective_ok else "failed",
+                "needs_review": needs_review,
+                "streak": streak,
+                "attempts": attempts,
+                "next_due_at": next_due_iso,
+            }
+
+        # Якщо по слову стався зашквар, а його картка у SRS схована далеко (> 1 дня) — м'яко підсуваємо на завтра
+        if not effective_ok and norm_lemma:
+            tomorrow_iso = (now_dt + timedelta(days=1)).isoformat()
+            card_rows = conn.execute("SELECT id, headword FROM cards").fetchall()
+            for crow in card_rows:
+                if normalize_lemma(crow["headword"]) == norm_lemma:
+                    conn.execute(
+                        """
+                        UPDATE review_state
+                        SET due_at = ?
+                        WHERE card_id = ? AND due_at > ?
+                        """,
+                        (tomorrow_iso, crow["id"], tomorrow_iso),
+                    )
+                    break
+
+    return item_state
+
+
+def get_item_progress_map() -> Dict[str, Dict[str, Any]]:
+    init_db()
+    with closing(get_connection()) as conn:
+        rows = conn.execute("SELECT * FROM item_progress").fetchall()
+    return {r["item_key"]: dict(r) for r in rows}
+
+
+def get_weak_items_list(limit: int = 25) -> List[Dict[str, Any]]:
+    init_db()
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM item_progress
+            WHERE needs_review = 1
+            ORDER BY last_seen_at DESC, fail_count DESC
+            LIMIT ?
+            """,
+            (limit,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def sync_auto_word_status(word_lemma: str, target_status: str) -> None:
+    """Оновлює статус слова в words автоматично, лише якщо користувач не зафіксував статус вручну."""
+    if not word_lemma or target_status not in {"backlog", "learning", "mastered"}:
+        return
+    init_db()
+    norm_l = normalize_lemma(word_lemma)
+    with closing(get_connection()) as conn, conn:
+        conn.execute(
+            "UPDATE words SET status = ? WHERE lemma = ? AND status_manual = 0",
+            (target_status, norm_l),
         )
 
 
@@ -978,8 +1179,11 @@ def update_card_status(
     mastery_level: Optional[int] = None,
     is_favorite: Optional[int] = None,
 ) -> bool:
-    conn = get_connection()
-    with conn:
+    init_db()
+    with closing(get_connection()) as conn, conn:
+        exists = conn.execute("SELECT 1 FROM cards WHERE id = ?", (card_id,)).fetchone()
+        if not exists:
+            return False
         if mastery_level is not None:
             conn.execute(
                 "UPDATE cards SET mastery_level = ? WHERE id = ?",
@@ -990,7 +1194,6 @@ def update_card_status(
                 "UPDATE cards SET is_favorite = ? WHERE id = ?",
                 (is_favorite, card_id),
             )
-    conn.close()
     return True
 
 
