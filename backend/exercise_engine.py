@@ -3,17 +3,22 @@
 та об'єднаний сервіс видачі даних для всіх вкладок «Комбайна».
 """
 
+import hashlib
 import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 from backend.database import (
     get_all_cards,
+    get_connection,
     get_dictionary_words,
     get_item_progress_map,
+    get_module_word_counts,
+    get_weak_items_count,
     get_weak_items_list,
     sync_auto_word_status,
 )
+from contextlib import closing
 from backend.grammar_catalog import (
     COLLOCATION_ITEMS,
     CONTEXT_REMIX_ITEMS,
@@ -22,10 +27,10 @@ from backend.grammar_catalog import (
     MINIMAL_PAIRS_ITEMS,
     STORY_PACKS,
 )
-from backend.review import get_review_queue
+from backend.review import get_review_due_count
 from backend.vocab_parser import normalize_lemma
 
-# Вправи з автоматичною перевіркою, проходження яких визначає засвоєння слова
+# Усі 14 контекстних вправ із трекінгом прогресу, які беруть участь у засвоєнні слова
 WORD_MASTERY_EXERCISES = (
     "cloze_grammar",
     "cloze_audio",
@@ -33,6 +38,10 @@ WORD_MASTERY_EXERCISES = (
     "order_full",
     "order_clause",
     "cloze_collocation",
+    "vanishing",
+    "skeleton",
+    "audio_zoom",
+    "mini_dialogue",
     "context_remix",
     "minimal_pairs",
 )
@@ -54,7 +63,73 @@ EXERCISE_SHORT_LABELS = {
     "synonyms_nuance": "14 · Синоніми",
 }
 
-_STATUS_SORT_PRIORITY = {"failed": 0, "new": 1, "due": 2, "passed": 3}
+_STATUS_SORT_PRIORITY = {"failed": 0, "due": 1, "new": 2, "passed": 3}
+
+
+def _grammar_item_key(slug: str, sub_slug: str, item: dict[str, Any]) -> str:
+    """Стабільний ключ завдання граматики (за explicit id або sha1 від prompt), незалежний від індексу."""
+    if item.get("id"):
+        return f"grammar:{slug}:{sub_slug}:{item['id']}"
+    digest = hashlib.sha1(str(item.get("prompt") or "").strip().encode("utf-8")).hexdigest()[:10]
+    return f"grammar:{slug}:{sub_slug}:{digest}"
+
+
+def migrate_legacy_grammar_keys() -> dict[str, int]:
+    """Одноразово мігрує старі індексні ключі grammar:{slug}:{sub}:{idx} у стабільні content-hash ключі."""
+    migrated = 0
+    removed = 0
+    with closing(get_connection()) as conn, conn:
+        rows = conn.execute(
+            "SELECT * FROM item_progress WHERE item_key LIKE 'grammar:%'"
+        ).fetchall()
+        for r in rows:
+            parts = str(r["item_key"]).split(":")
+            if len(parts) != 4 or not parts[3].isdigit():
+                continue
+            slug, sub_slug, idx_str = parts[1], parts[2], parts[3]
+            idx = int(idx_str)
+            mod = GRAMMAR_LABS.get(slug)
+            new_key = None
+            if mod:
+                for sub in mod.get("sub_exercises", []):
+                    if sub["slug"] == sub_slug and 0 <= idx < len(sub.get("items", [])):
+                        new_key = _grammar_item_key(slug, sub_slug, sub["items"][idx])
+                        break
+            if new_key:
+                exists_new = conn.execute(
+                    "SELECT 1 FROM item_progress WHERE item_key = ?", (new_key,)
+                ).fetchone()
+                if not exists_new:
+                    conn.execute(
+                        "UPDATE item_progress SET item_key = ? WHERE item_key = ?",
+                        (new_key, r["item_key"]),
+                    )
+                    migrated += 1
+                else:
+                    conn.execute("DELETE FROM item_progress WHERE item_key = ?", (r["item_key"],))
+                    removed += 1
+            else:
+                conn.execute("DELETE FROM item_progress WHERE item_key = ?", (r["item_key"],))
+                removed += 1
+    return {"migrated": migrated, "removed": removed}
+
+
+def format_exercise_label(exercise_type: str) -> str:
+    """Повертає читабельну українську назву для будь-якої вправи або граматичної підвправи."""
+    if exercise_type in EXERCISE_SHORT_LABELS:
+        return EXERCISE_SHORT_LABELS[exercise_type]
+    if str(exercise_type).startswith("grammar:"):
+        parts = str(exercise_type).split(":")
+        if len(parts) >= 3:
+            mod = GRAMMAR_LABS.get(parts[1]) or {}
+            mod_title = mod.get("title") or parts[1]
+            sub_title = parts[2]
+            for s in mod.get("sub_exercises", []):
+                if s["slug"] == parts[2]:
+                    sub_title = s["title"]
+                    break
+            return f"{mod.get('icon', '📚')} {mod_title} · {sub_title}"
+    return exercise_type
 
 
 def _build_item_progress_info(
@@ -683,7 +758,7 @@ def build_context_exercises(
             prog = _build_item_progress_info(item_key, progress_map, now_iso)
             if prog["status"] == "failed":
                 failed += 1
-            elif prog["status"] in ("passed", "due"):
+            elif prog["status"] == "passed":
                 passed += 1
             else:
                 new_cnt += 1
@@ -710,21 +785,21 @@ def build_context_exercises(
 
 def get_grammar_labs_overview() -> list[dict[str, Any]]:
     progress_map = get_item_progress_map()
+    word_counts = get_module_word_counts()
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     result = []
     for slug, mod in GRAMMAR_LABS.items():
-        vocab_matches = get_dictionary_words(module_slug=slug, limit=250)
         total_items = 0
         passed_items = 0
         failed_items = 0
         for sub in mod["sub_exercises"]:
-            for idx, _ in enumerate(sub["items"]):
+            for it in sub["items"]:
                 total_items += 1
-                ikey = f"grammar:{slug}:{sub['slug']}:{idx}"
+                ikey = _grammar_item_key(slug, sub["slug"], it)
                 prog = _build_item_progress_info(ikey, progress_map, now_iso)
                 if prog["status"] == "failed":
                     failed_items += 1
-                elif prog["status"] in ("passed", "due"):
+                elif prog["status"] == "passed":
                     passed_items += 1
         result.append({
             "slug": slug,
@@ -736,7 +811,7 @@ def get_grammar_labs_overview() -> list[dict[str, Any]]:
             "passed_items": passed_items,
             "failed_items": failed_items,
             "percent": round((passed_items / total_items) * 100) if total_items else 0,
-            "matching_user_words_count": len(vocab_matches["words"]),
+            "matching_user_words_count": word_counts.get(slug, 0),
         })
     return result
 
@@ -780,11 +855,11 @@ def get_grammar_lab_detail(slug: str, smart_sort: bool = True) -> Optional[dict[
         passed = 0
         failed = 0
         for idx, it in enumerate(sub.get("items", [])):
-            ikey = f"grammar:{slug}:{sub['slug']}:{idx}"
+            ikey = _grammar_item_key(slug, sub["slug"], it)
             prog = _build_item_progress_info(ikey, progress_map, now_iso)
             if prog["status"] == "failed":
                 failed += 1
-            elif prog["status"] in ("passed", "due"):
+            elif prog["status"] == "passed":
                 passed += 1
             enriched_items.append({
                 **it,
@@ -854,7 +929,7 @@ def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str
                 entry["failed_items"] += 1
                 if entry["first_fail"] is None:
                     entry["first_fail"] = jump_target
-            elif st in ("passed", "due"):
+            elif st == "passed":
                 entry["passed_items"] += 1
             else:
                 if entry["next_pending"] is None:
@@ -879,7 +954,7 @@ def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str
         if sync_db_status and tot > 0:
             if entry["stage"] == "mastered":
                 sync_auto_word_status(lemma, "mastered")
-            elif entry["stage"] == "zashkvar":
+            else:
                 sync_auto_word_status(lemma, "learning")
 
     return word_entries
@@ -902,16 +977,17 @@ def _parse_zashkvar_target(row: dict[str, Any]) -> dict[str, Any]:
     if parts[0] == "grammar" and len(parts) >= 4:
         mod_slug = parts[1]
         sub_slug = parts[2]
-        orig_idx = int(parts[3]) if parts[3].isdigit() else -1
         mod = GRAMMAR_LABS.get(mod_slug) or {}
         sub_title = sub_slug
         snippet = ""
         for s in mod.get("sub_exercises", []):
             if s["slug"] == sub_slug:
                 sub_title = s["title"]
-                if 0 <= orig_idx < len(s.get("items", [])):
-                    raw_p = str(s["items"][orig_idx].get("prompt") or "").strip()
-                    snippet = raw_p[:64] + ("…" if len(raw_p) > 64 else "")
+                for it in s.get("items", []):
+                    if _grammar_item_key(mod_slug, sub_slug, it) == ikey:
+                        raw_p = str(it.get("prompt") or "").strip()
+                        snippet = raw_p[:64] + ("…" if len(raw_p) > 64 else "")
+                        break
                 break
         return {
             "kind": "grammar",
@@ -935,7 +1011,8 @@ def _parse_zashkvar_target(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def get_progress_dashboard() -> dict[str, Any]:
-    review_queue = get_review_queue()
+    review_due_count = get_review_due_count()
+    zashkvar_count = get_weak_items_count()
     weak_rows = get_weak_items_list(limit=30)
     zashkvars = [_parse_zashkvar_target(r) for r in weak_rows]
 
@@ -951,8 +1028,8 @@ def get_progress_dashboard() -> dict[str, Any]:
     grammar_failed = sum(m["failed_items"] for m in labs)
 
     return {
-        "review_due_count": len(review_queue),
-        "zashkvar_count": len(zashkvars),
+        "review_due_count": review_due_count,
+        "zashkvar_count": zashkvar_count,
         "zashkvars": zashkvars[:15],
         "words_active_count": len(active_words),
         "words_mastered_count": sum(1 for w in active_words if w["stage"] == "mastered"),

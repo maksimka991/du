@@ -26,7 +26,14 @@ window.DuApp = window.DuApp || {};
       return;
     }
 
-    if (!pipWin) return;
+    if (!pipWin) {
+      const badge = document.getElementById("player-phase-badge");
+      if (badge) badge.textContent = "⚠️ Браузер заблокував міні-вікно (дозволь pop-up для 127.0.0.1)";
+      return;
+    }
+    pipWin.addEventListener("pagehide", () => {
+      pipWin = null;
+    });
     const doc = pipWin.document;
     doc.head.innerHTML = `
       <meta charset="UTF-8" />

@@ -70,8 +70,15 @@ def build_mp3_lesson(
                 if de_norm:
                     chunks.append(de_norm)
                     chunks.append(short_pause)
+            elif pattern == "de_only":
+                if de_slow:
+                    chunks.append(de_slow)
+                    chunks.append(silence_bytes(0.9))
+                if de_norm:
+                    chunks.append(de_norm)
+                    chunks.append(short_pause if idx + 1 < len(sentences) else word_pause)
             else:
-                # random_word_3 або de_only
+                # random_word_3 або de_fast (тільки природна швидкість 1.0x)
                 if de_norm:
                     chunks.append(de_norm)
                     chunks.append(short_pause if idx + 1 < len(sentences) else word_pause)

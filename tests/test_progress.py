@@ -177,5 +177,181 @@ class ProgressAndZashkvarTests(LibraryTestCase):
             json={"exercise_type": "cloze_grammar", "is_correct": False, "word_lemma": hw, "item_key": "wb:cloze_grammar:test_pull"},
         )
         with closing(database.get_connection()) as conn:
-            new_due = conn.execute("SELECT due_at FROM review_state WHERE card_id = ?", (card_id,)).fetchone()["due_at"]
-        self.assertLess(new_due, far_due)
+            row = conn.execute(
+                "SELECT due_at, recall_streak, interval_minutes FROM review_state WHERE card_id = ?",
+                (card_id,),
+            ).fetchone()
+        self.assertLess(row["due_at"], far_due)
+        self.assertEqual(row["recall_streak"], 0)
+        self.assertLessEqual(row["interval_minutes"], 1440)
+
+    def test_retry_clears_zashkvar_without_double_error_log_and_sync_respects_zashkvar(self):
+        self.client.post("/api/words/sync")
+        item = self.client.get("/api/exercises/context?smart=true").json()["exercises"]["cloze_grammar"][0]
+        ikey = item["item_key"]
+        hw = item["headword"]
+
+        # 1. Перша спроба (помилка) пишеться в error_log і ставить зашквар
+        self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": False, "word_lemma": hw, "item_key": ikey, "log_error": True},
+        )
+        # 2. Виправлення на тому ж екрані (log_error=False) НЕ дублює error_log, але ЗНІМАЄ зашквар
+        self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": True, "word_lemma": hw, "item_key": ikey, "log_error": False},
+        )
+        radar = self.client.get("/api/radar").json()
+        self.assertEqual(radar["total_attempts"], 1)
+        self.assertEqual(radar["total_errors"], 1)
+        dash = self.client.get("/api/progress/dashboard").json()
+        self.assertEqual(dash["zashkvar_count"], 0)
+
+        # 3. Зашквар на слові з recall_streak>=2 НЕ перетирається назад у mastered при sync
+        card = self.client.get("/api/cards").json()["cards"][0]
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO review_state (card_id, due_at, interval_minutes, recall_streak) VALUES (?, ?, ?, ?)",
+                (card["id"], (datetime.now(timezone.utc) + timedelta(days=10)).isoformat(), 10 * 1440, 3),
+            )
+        self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": False, "word_lemma": card["headword"], "item_key": ikey},
+        )
+        self.client.post("/api/words/sync")
+        w_after = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == normalize_lemma(card["headword"])][0]
+        self.assertEqual(w_after["status"], "learning")
+
+    def test_live_phrase_no_vocab_pollution_due_priority_search_and_auto_reset(self):
+        from backend import tts_service
+
+        # 1. Довга «Фраза з життя» без focus_word не потрапляє у таблицю words як фейкова лема
+        long_de = "Das ist eine wirklich lange Alltagsphrase ohne Fokuswort."
+        self.client.post(
+            "/api/live-phrase",
+            json={"de": long_de, "uk": "Це справді довга фраза.", "generate_tts": False},
+        )
+        words_after = self.client.get("/api/words").json()["words"]
+        self.assertFalse(any("wirklich lange" in w["lemma"].lower() for w in words_after))
+
+        # 2. Пошук карток працює і по тексту речень
+        found_cards = self.client.get("/api/cards?search=Alltagsphrase").json()["cards"]
+        self.assertTrue(found_cards)
+
+        # 3. Статус "auto" скидає status_manual назад на 0
+        wid = words_after[0]["id"]
+        self.assertEqual(self.client.patch(f"/api/words/{wid}", json={"status": "mastered"}).status_code, 200)
+        w_man = [w for w in self.client.get("/api/words").json()["words"] if w["id"] == wid][0]
+        self.assertEqual(w_man["status_manual"], 1)
+        self.assertEqual(self.client.patch(f"/api/words/{wid}", json={"status": "auto"}).status_code, 200)
+        w_auto = [w for w in self.client.get("/api/words").json()["words"] if w["id"] == wid][0]
+        self.assertEqual(w_auto["status_manual"], 0)
+
+        # 4. Стабільний ключ граматики (не числовий індекс) + пріоритет due перед new
+        detail = self.client.get("/api/grammar/modules/strong_verbs?smart=true").json()
+        it0 = detail["sub_exercises"][1]["items"][2]
+        self.assertFalse(it0["item_key"].rsplit(":", 1)[-1].isdigit())
+
+        past_due = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(timespec="seconds")
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO item_progress (
+                    item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                    attempts, correct_count, fail_count, streak, needs_review, last_seen_at, next_due_at
+                ) VALUES (?, 'grammar:strong_verbs:test', 'strong_verbs', '', '', 1, 1, 0, 1, 0, ?, ?)
+                """,
+                (it0["item_key"], past_due, past_due),
+            )
+        detail2 = self.client.get("/api/grammar/modules/strong_verbs?smart=true").json()
+        self.assertEqual(detail2["sub_exercises"][1]["items"][0]["item_key"], it0["item_key"])
+        self.assertEqual(detail2["sub_exercises"][1]["items"][0]["progress"]["status"], "due")
+
+        # 5. Cleanup orphan MP3 endpoint
+        tts_service.AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+        orphan = tts_service.AUDIO_DIR / "orphan_test_file.mp3"
+        orphan.write_bytes(b"0" * 512)
+        res = self.client.post("/api/audio/cleanup")
+        self.assertEqual(res.status_code, 200)
+        self.assertGreaterEqual(res.json()["removed_files"], 1)
+        self.assertFalse(orphan.exists())
+
+        # 6. export-vocab --all бачить увесь чистий словник words (688+)
+        vocab_all = database.get_known_vocabulary(reviewed_only=False)
+        self.assertGreaterEqual(len(vocab_all), 650)
+
+    def test_v051_review_fixes_vanishing_migration_auto_focus_word_and_radar_labels(self):
+        from backend.exercise_engine import migrate_legacy_grammar_keys
+
+        # 1. vanishing і audio_zoom входять у WORD_MASTERY_EXERCISES
+        self.assertIn("vanishing", WORD_MASTERY_EXERCISES)
+        self.assertIn("audio_zoom", WORD_MASTERY_EXERCISES)
+        self.client.post("/api/words/sync")
+        card = self.client.get("/api/cards").json()["cards"][0]
+        van_item = next(
+            it for it in self.client.get("/api/exercises/context?smart=false").json()["exercises"]["vanishing"]
+            if it["headword"] == card["headword"]
+        )
+        self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "vanishing", "is_correct": False, "word_lemma": card["headword"], "item_key": van_item["item_key"]},
+        )
+        w_row = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == normalize_lemma(card["headword"])][0]
+        self.assertEqual(w_row["status"], "learning")
+
+        # 2. Міграція старих індексних ключів граматики у стабільні sha1-ключі
+        detail = self.client.get("/api/grammar/modules/strong_verbs?smart=false").json()
+        expected_key = detail["sub_exercises"][1]["items"][1]["item_key"]
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO item_progress (
+                    item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                    attempts, correct_count, fail_count, streak, needs_review, last_seen_at, next_due_at
+                ) VALUES ('grammar:strong_verbs:vowel_shift:1', 'grammar:strong_verbs:vowel_shift', 'strong_verbs', '', '', 2, 1, 1, 1, 0, '2026-01-01T00:00:00+00:00', '2026-01-04T00:00:00+00:00')
+                """
+            )
+        mig = migrate_legacy_grammar_keys()
+        self.assertGreaterEqual(mig["migrated"], 1)
+        with closing(database.get_connection()) as conn:
+            old_exists = conn.execute(
+                "SELECT 1 FROM item_progress WHERE item_key = 'grammar:strong_verbs:vowel_shift:1'"
+            ).fetchone()
+            new_exists = conn.execute(
+                "SELECT 1 FROM item_progress WHERE item_key = ?", (expected_key,)
+            ).fetchone()
+        self.assertIsNone(old_exists)
+        self.assertIsNotNone(new_exists)
+
+        # 3. Короткі «Фрази з життя» без focus_word НЕ потрапляють у words та /api/vocab,
+        #    а коректний focus_word з 3 слів — ПОТРАПЛЯЄ
+        self.client.post(
+            "/api/live-phrase",
+            json={"de": "Bis bald!", "uk": "До скорої зустрічі!", "generate_tts": False},
+        )
+        self.client.post(
+            "/api/live-phrase",
+            json={"de": "Ich spreche am Telefon.", "uk": "Я говорю по телефону.", "focus_word": "am Telefon sprechen", "generate_tts": False},
+        )
+        words_lemmas = {w["lemma"].lower() for w in self.client.get("/api/words").json()["words"]}
+        vocab_hws = {v["headword"].lower() for v in self.client.get("/api/vocab").json()["vocab"]}
+        self.assertNotIn("bis bald!", words_lemmas)
+        self.assertNotIn("bis bald!", vocab_hws)
+        self.assertIn("am telefon sprechen", words_lemmas)
+
+        # 4. Скидання ручного mastered -> auto одразу перераховує статус на learning
+        wid = [w["id"] for w in self.client.get("/api/words").json()["words"] if w["lemma"] == normalize_lemma(card["headword"])][0]
+        self.client.patch(f"/api/words/{wid}", json={"status": "mastered"})
+        self.client.patch(f"/api/words/{wid}", json={"status": "auto"})
+        w_after_auto = [w for w in self.client.get("/api/words").json()["words"] if w["id"] == wid][0]
+        self.assertEqual(w_after_auto["status_manual"], 0)
+        self.assertEqual(w_after_auto["status"], "learning")
+
+        # 5. /api/radar повертає людську українську назву label для grammar:*
+        self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "grammar:strong_verbs:vowel_shift", "is_correct": False, "module_slug": "strong_verbs"},
+        )
+        radar = self.client.get("/api/radar").json()
+        gram_row = next(r for r in radar["by_exercise"] if r["exercise_type"] == "grammar:strong_verbs:vowel_shift")
+        self.assertIn("Сильні та неправильні дієслова", gram_row["label"])

@@ -4,12 +4,26 @@
 window.DuApp = window.DuApp || {};
 
 (function () {
+  const GL_POS_KEY = "du_gl_position_v1";
+  const savedGl = (() => {
+    try { return JSON.parse(localStorage.getItem(GL_POS_KEY) || "{}") || {}; } catch { return {}; }
+  })();
+  function persistGlPos() {
+    try {
+      localStorage.setItem(GL_POS_KEY, JSON.stringify({
+        activeSlug: gl.activeSlug,
+        activeSubIdx: gl.activeSubIdx,
+        activeItemIdx: gl.activeItemIdx,
+      }));
+    } catch (_) {}
+  }
+
   const gl = {
     modules: [],
-    activeSlug: "strong_verbs",
+    activeSlug: savedGl.activeSlug || "strong_verbs",
     detail: null,
-    activeSubIdx: 0,
-    activeItemIdx: 0,
+    activeSubIdx: Number(savedGl.activeSubIdx || 0),
+    activeItemIdx: Number(savedGl.activeItemIdx || 0),
     detailReqId: 0,
     smart: true,
     inited: false,
@@ -44,6 +58,7 @@ window.DuApp = window.DuApp || {};
         smartChk.addEventListener("change", () => {
           gl.smart = smartChk.checked;
           gl.activeItemIdx = 0;
+          persistGlPos();
           loadModuleDetail(gl.activeSlug);
         });
       }
@@ -53,14 +68,22 @@ window.DuApp = window.DuApp || {};
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const json = await res.json();
       gl.modules = json.modules || [];
+      if (gl.modules.length && !gl.modules.some((m) => m.slug === gl.activeSlug)) {
+        gl.activeSlug = gl.modules[0].slug;
+        gl.activeSubIdx = 0;
+        gl.activeItemIdx = 0;
+        persistGlPos();
+      }
       renderModulesSidebar();
       if (!keepSelection) {
         await loadModuleDetail(gl.activeSlug);
       }
     } catch (err) {
-      const stage = document.getElementById("gl-stage");
-      if (stage) {
-        stage.innerHTML = `<div class="status-box error">⚠️ Не вдалося завантажити граматичні розділи (${esc(err.message)}).</div>`;
+      if (!keepSelection) {
+        const stage = document.getElementById("gl-stage");
+        if (stage) {
+          stage.innerHTML = `<div class="status-box error">⚠️ Не вдалося завантажити граматичні розділи (${esc(err.message)}).</div>`;
+        }
       }
     }
   }
@@ -83,6 +106,7 @@ window.DuApp = window.DuApp || {};
         gl.activeSlug = m.slug;
         gl.activeSubIdx = 0;
         gl.activeItemIdx = 0;
+        persistGlPos();
         renderModulesSidebar();
         loadModuleDetail(m.slug);
       });
@@ -102,11 +126,16 @@ window.DuApp = window.DuApp || {};
         const sIdx = (gl.detail.sub_exercises || []).findIndex((s) => s.slug === targetSubSlug);
         if (sIdx >= 0) gl.activeSubIdx = sIdx;
       }
+      const subsList = gl.detail.sub_exercises || [];
+      gl.activeSubIdx = subsList.length ? Math.max(0, Math.min(gl.activeSubIdx, subsList.length - 1)) : 0;
       if (targetItemKey) {
-        const sub = (gl.detail.sub_exercises || [])[gl.activeSubIdx];
+        const sub = subsList[gl.activeSubIdx];
         const iIdx = (sub?.items || []).findIndex((it) => it.item_key === targetItemKey);
         if (iIdx >= 0) gl.activeItemIdx = iIdx;
       }
+      const curItems = subsList[gl.activeSubIdx]?.items || [];
+      gl.activeItemIdx = curItems.length ? Math.max(0, Math.min(gl.activeItemIdx, curItems.length - 1)) : 0;
+      persistGlPos();
       renderModuleHeader();
       renderSubExerciseTabs();
       renderCurrentDrill();
@@ -141,6 +170,7 @@ window.DuApp = window.DuApp || {};
       btn.addEventListener("click", () => {
         gl.activeSubIdx = idx;
         gl.activeItemIdx = 0;
+        persistGlPos();
         renderSubExerciseTabs();
         renderCurrentDrill();
       });
@@ -225,48 +255,18 @@ window.DuApp = window.DuApp || {};
 
     const checkBtn = stage.querySelector("#gl-check-btn");
     const showBtn = stage.querySelector("#gl-show-btn");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
     let solved = false;
+    let attemptSeq = 0;
+    let isSubmitting = false;
 
-    const evaluate = (givenVal, clickedChip = null, revealOnly = false) => {
-      if (solved && !revealOnly) return;
+    const evaluate = async (givenVal, clickedChip = null, revealOnly = false) => {
+      if ((solved && !revealOnly) || isSubmitting) return;
       const ok = !revealOnly && norm(givenVal) === norm(item.answer);
-      const shouldLog = (!revealOnly && !loggedFirstAttempt) || (revealOnly && !solved && !loggedFirstAttempt);
-      if (shouldLog) {
-        loggedFirstAttempt = true;
-        const prevStatus = item.progress?.status || "new";
-        const nextStatus = ok && !revealOnly ? "passed" : "failed";
-        item.progress = { ...(item.progress || {}), status: nextStatus, needs_review: nextStatus === "failed" };
-        const slot = stage.querySelector("#gl-item-status-slot");
-        if (slot) slot.innerHTML = statusBadgeHtml(item.progress);
+      const nextStatus = ok && !revealOnly ? "passed" : "failed";
 
-        if (prevStatus !== nextStatus) {
-          if (prevStatus === "failed") sub.failed_items = Math.max(0, (sub.failed_items || 0) - 1);
-          else if (prevStatus === "passed" || prevStatus === "due") sub.passed_items = Math.max(0, (sub.passed_items || 0) - 1);
-          if (nextStatus === "failed") sub.failed_items = (sub.failed_items || 0) + 1;
-          else if (nextStatus === "passed") sub.passed_items = (sub.passed_items || 0) + 1;
-          renderSubExerciseTabs();
-        }
-
-        fetch("/api/exercises/attempt", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            exercise_type: `grammar:${gl.activeSlug}:${sub.slug}`,
-            is_correct: ok,
-            module_slug: gl.activeSlug,
-            grammar_tag: sub.title,
-            item_key: item.item_key || "",
-            revealed: Boolean(revealOnly),
-          }),
-        })
-          .then(() => {
-            loadModulesList(true);
-            window.DuApp.refreshReviewBadge?.();
-          })
-          .catch(() => {});
-      }
-
+      // Одразу показуємо фідбек (без затримки мережі)
       manualInp.classList.toggle("wb-input-ok", ok);
       manualInp.classList.toggle("wb-input-revealed", revealOnly);
       manualInp.classList.toggle("wb-input-err", !ok && !revealOnly);
@@ -280,41 +280,93 @@ window.DuApp = window.DuApp || {};
 
       if (!ok && !revealOnly) {
         fb.innerHTML = `<div><strong>❌ Не зовсім — спробуй інший варіант або натисни «Показати відповідь».</strong></div>`;
-        return;
+      } else {
+        solved = true;
+        if (checkBtn) checkBtn.disabled = true;
+        if (showBtn) showBtn.disabled = true;
+        manualInp.value = item.answer;
+        choicesBox.querySelectorAll(".wb-choice-chip").forEach((b) => {
+          b.disabled = true;
+          if (norm(b.textContent) === norm(item.answer)) {
+            b.classList.remove("wb-input-err");
+            b.classList.add(revealOnly ? "wb-input-revealed" : "wb-input-ok");
+          }
+        });
+        const spokenFull = buildFullSentence();
+        fb.innerHTML = `
+          <div><strong>${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
+          <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button type="button" class="audio-chip" id="gl-speak-ans" title="Озвучити речення">🔊</button>
+            <strong>${esc(spokenFull)}</strong>
+          </div>
+          <div style="margin-top:4px;">💡 ${esc(item.note)}</div>
+        `;
+        fb.querySelector("#gl-speak-ans")?.addEventListener("click", () => {
+          window.DuApp.playSingleTTS(spokenFull, "de", false, false);
+        });
+        if (ok && window.DuApp.isAutoSpeakEnabled?.()) {
+          window.DuApp.playSingleTTS(spokenFull, "de", false, false);
+        }
       }
 
-      solved = true;
-      if (checkBtn) checkBtn.disabled = true;
-      if (showBtn) showBtn.disabled = true;
-      manualInp.value = item.answer;
-      choicesBox.querySelectorAll(".wb-choice-chip").forEach((b) => {
-        b.disabled = true;
-        if (norm(b.textContent) === norm(item.answer)) {
-          b.classList.remove("wb-input-err");
-          b.classList.add(revealOnly ? "wb-input-revealed" : "wb-input-ok");
-        }
-      });
+      const shouldLog = !errorLogged || lastLoggedStatus !== nextStatus;
+      if (!shouldLog) return;
 
-      const spokenFull = buildFullSentence();
-      fb.innerHTML = `
-        <div><strong>${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
-        <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="audio-chip" id="gl-speak-ans" title="Озвучити речення">🔊</button>
-          <strong>${esc(spokenFull)}</strong>
-        </div>
-        <div style="margin-top:4px;">💡 ${esc(item.note)}</div>
-      `;
-      fb.querySelector("#gl-speak-ans").addEventListener("click", () => {
-        window.DuApp.playSingleTTS(spokenFull, "de", false, false);
-      });
-      if (ok && window.DuApp.isAutoSpeakEnabled?.()) {
-        window.DuApp.playSingleTTS(spokenFull, "de", false, false);
+      const logErr = !errorLogged;
+      const seq = ++attemptSeq;
+      isSubmitting = true;
+      if (checkBtn) checkBtn.disabled = true;
+      try {
+        const resp = await fetch("/api/exercises/attempt", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            exercise_type: `grammar:${gl.activeSlug}:${sub.slug}`,
+            is_correct: ok,
+            module_slug: gl.activeSlug,
+            grammar_tag: sub.title,
+            item_key: item.item_key || "",
+            revealed: Boolean(revealOnly),
+            log_error: logErr,
+          }),
+        });
+        if (seq !== attemptSeq) return;
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+
+        const prevStatus = item.progress?.status || "new";
+        item.progress = { ...(item.progress || {}), status: nextStatus, needs_review: nextStatus === "failed" };
+        const slot = stage.querySelector("#gl-item-status-slot");
+        if (slot) slot.innerHTML = statusBadgeHtml(item.progress);
+
+        if (prevStatus !== nextStatus) {
+          if (prevStatus === "failed") sub.failed_items = Math.max(0, (sub.failed_items || 0) - 1);
+          else if (prevStatus === "passed") sub.passed_items = Math.max(0, (sub.passed_items || 0) - 1);
+          if (nextStatus === "failed") sub.failed_items = (sub.failed_items || 0) + 1;
+          else if (nextStatus === "passed") sub.passed_items = (sub.passed_items || 0) + 1;
+          renderSubExerciseTabs();
+        }
+        loadModulesList(true);
+        window.DuApp.refreshReviewBadge?.();
+      } catch (_) {
+        if (seq !== attemptSeq) return;
+        const warn = document.createElement("div");
+        warn.style.marginTop = "6px";
+        warn.style.color = "#a61e1e";
+        warn.textContent = "⚠️ Не вдалося зберегти прогрес на сервері — перевір підключення.";
+        fb.appendChild(warn);
+      } finally {
+        if (seq === attemptSeq) {
+          isSubmitting = false;
+          if (!solved && checkBtn) checkBtn.disabled = false;
+        }
       }
     };
 
     const rawChoices = item.choices || [];
     const shuffled = window.DuApp.deterministicShuffle
-      ? window.DuApp.deterministicShuffle(rawChoices, `${gl.activeSlug}:${sub.slug}:${idx}`)
+      ? window.DuApp.deterministicShuffle(rawChoices, item.item_key || `${gl.activeSlug}:${sub.slug}:${idx}`)
       : rawChoices;
 
     shuffled.forEach((ch) => {
@@ -337,11 +389,13 @@ window.DuApp = window.DuApp || {};
     stage.querySelector("#gl-prev").addEventListener("click", () => {
       if (idx <= 0) return;
       gl.activeItemIdx = idx - 1;
+      persistGlPos();
       renderCurrentDrill();
     });
     stage.querySelector("#gl-next").addEventListener("click", () => {
       if (idx >= items.length - 1) return;
       gl.activeItemIdx = idx + 1;
+      persistGlPos();
       renderCurrentDrill();
     });
     if (window.DuApp.focusInputSafely) {

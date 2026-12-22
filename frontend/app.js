@@ -8,8 +8,10 @@ const state = {
   selectedPackType: "all",
   selectedCategory: "all",
   searchQuery: "",
-  showSatzklammer: true,
+  showSatzklammer: localStorage.getItem("du_show_satzklammer") !== "0",
+  showTags: localStorage.getItem("du_show_tags") !== "0",
   expandAllNotes: false,
+  badgeReqId: 0,
 
   // Стан фонового аудіо-плеєра
   playlist: [],
@@ -189,13 +191,25 @@ function bindUIEvents() {
     }
   });
 
-  document.getElementById("toggle-satzklammer").addEventListener("change", (e) => {
-    state.showSatzklammer = e.target.checked;
-  });
+  const skEl = document.getElementById("toggle-satzklammer");
+  if (skEl) {
+    skEl.checked = state.showSatzklammer;
+    skEl.addEventListener("change", (e) => {
+      state.showSatzklammer = e.target.checked;
+      localStorage.setItem("du_show_satzklammer", e.target.checked ? "1" : "0");
+    });
+  }
 
-  document.getElementById("toggle-tags").addEventListener("change", (e) => {
-    document.body.classList.toggle("hide-grammar-tags", !e.target.checked);
-  });
+  const tgEl = document.getElementById("toggle-tags");
+  if (tgEl) {
+    tgEl.checked = state.showTags;
+    document.body.classList.toggle("hide-grammar-tags", !state.showTags);
+    tgEl.addEventListener("change", (e) => {
+      state.showTags = e.target.checked;
+      localStorage.setItem("du_show_tags", e.target.checked ? "1" : "0");
+      document.body.classList.toggle("hide-grammar-tags", !e.target.checked);
+    });
+  }
 
   document.getElementById("btn-expand-all").addEventListener("click", () => {
     state.expandAllNotes = !state.expandAllNotes;
@@ -219,6 +233,15 @@ function bindUIEvents() {
       hidePopupImmediate();
     }
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") {
+      hidePopupImmediate();
+    }
+  });
+  window.addEventListener("resize", () => hidePopupImmediate());
+  window.addEventListener("scroll", () => {
+    if (!wordPopup.classList.contains("hidden")) hidePopupImmediate();
+  }, { passive: true });
 
   // Плеєр та згортання дока
   document.getElementById("btn-play-pause").addEventListener("click", togglePodcastPlayback);
@@ -736,6 +759,7 @@ function showWordPopup(targetEl, tokenData) {
 
   wordPopup.innerHTML = innerHtml;
   wordPopup.classList.remove("hidden");
+  wordPopup.setAttribute("aria-hidden", "false");
 
   const speakBtn = wordPopup.querySelector(".popup-speak-btn");
   if (speakBtn) {
@@ -776,6 +800,7 @@ function scheduleHidePopup() {
 
 function hidePopupImmediate() {
   wordPopup.classList.add("hidden");
+  wordPopup.setAttribute("aria-hidden", "true");
   document.querySelectorAll(".word-token.active-token").forEach((el) => {
     el.classList.remove("active-token");
   });
@@ -1449,8 +1474,11 @@ function bindReviewEvents() {
 function activateTab(tab) {
   const btn = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
   if (!btn) return;
-  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
-  btn.classList.add("active");
+  document.querySelectorAll(".tab-btn").forEach((b) => {
+    const isAct = b === btn;
+    b.classList.toggle("active", isAct);
+    b.setAttribute("aria-selected", isAct ? "true" : "false");
+  });
   if (state.activeTab === "review" && tab !== "review") {
     review.request++;
     stopCurrentAudio();
@@ -1482,10 +1510,12 @@ async function jumpToTarget(target) {
 }
 
 async function refreshReviewBadge() {
+  const reqId = ++state.badgeReqId;
   try {
     const res = await fetch("/api/progress/dashboard", { cache: "no-store" });
     if (!res.ok) return null;
     const dash = await res.json();
+    if (reqId !== state.badgeReqId) return null;
     const badge = document.getElementById("count-review");
     if (badge) {
       const due = dash.review_due_count || 0;

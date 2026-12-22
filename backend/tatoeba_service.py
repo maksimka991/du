@@ -16,6 +16,7 @@ from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from urllib.parse import quote
 
 from backend.storage import DATA_DIR, prepare_storage
 
@@ -178,7 +179,7 @@ def get_tatoeba_status(db_path: Optional[Path] = None) -> Dict[str, Any]:
             "db_size_mb": 0.0,
         }
     try:
-        ro_uri = f"file:{target.resolve().as_posix()}?mode=ro"
+        ro_uri = f"file:{quote(target.resolve().as_posix(), safe='/:')}?mode=ro"
         with closing(sqlite3.connect(ro_uri, uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta").fetchall()}
@@ -496,7 +497,7 @@ def search_tatoeba(
     """
 
     try:
-        ro_uri = f"file:{target.resolve().as_posix()}?mode=ro"
+        ro_uri = f"file:{quote(target.resolve().as_posix(), safe='/:')}?mode=ro"
         with closing(sqlite3.connect(ro_uri, uri=True)) as conn:
             conn.row_factory = sqlite3.Row
             candidates = conn.execute(sql, [fts_expr, *allowed_levels]).fetchall()

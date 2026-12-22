@@ -10,7 +10,7 @@ if hasattr(sys.stderr, "reconfigure"):
 
 from backend.database import init_db, import_pack_data, get_known_vocabulary
 from backend.pack import parse_pack
-from backend.tts_service import generate_missing_audio_all
+from backend.tts_service import cleanup_orphan_audio_files, generate_missing_audio_all
 
 
 def cmd_import(file_path: str, run_tts: bool, preview: bool) -> None:
@@ -86,6 +86,7 @@ def main() -> None:
     p_tts.add_argument(
         "--force", action="store_true", help="Перегенерувати всі аудіофайли"
     )
+    sub.add_parser("cleanup-audio", help="Видалити осиротілі MP3-файли озвучки")
 
     args = parser.parse_args()
     if args.command == "import":
@@ -94,6 +95,9 @@ def main() -> None:
         cmd_export_vocab(args.all)
     elif args.command == "tts":
         cmd_tts(args.force)
+    elif args.command == "cleanup-audio":
+        res = cleanup_orphan_audio_files()
+        print(f"Видалено осиротілих файлів: {res['removed_files']} ({res['freed_kb']} КБ).")
     else:
         parser.print_help()
 

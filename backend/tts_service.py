@@ -39,6 +39,19 @@ async def synthesize_text(
     url = f"/audio/{filename}"
 
     if not force and filepath.exists() and filepath.stat().st_size > 200:
+        try:
+            lang = "uk" if voice.startswith("uk-") else "de"
+            now = datetime.now().isoformat(timespec="seconds")
+            with closing(get_connection()) as conn, conn:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO audio_cache (cache_key, text, lang, voice, rate, url, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (filename[:-4], clean_text, lang, voice, rate, url, now),
+                )
+        except Exception:
+            pass
         return url
 
     temporary = AUDIO_DIR / f".{uuid4().hex}.part"
@@ -126,3 +139,32 @@ async def generate_missing_audio_all(force: bool = False, *, sentence_ids: list[
                 stats["generated"] += 1
 
     return stats
+
+
+def cleanup_orphan_audio_files() -> dict:
+    """Видаляє MP3-файли, які більше не прив'язані до жодного речення або запису audio_cache."""
+    prepare_storage()
+    referenced: set[str] = set()
+    with closing(get_connection()) as conn:
+        for row in conn.execute("SELECT audio_de_normal, audio_de_slow, audio_uk FROM sentences").fetchall():
+            for col in ("audio_de_normal", "audio_de_slow", "audio_uk"):
+                val = row[col] or ""
+                if val:
+                    referenced.add(val.rsplit("/", 1)[-1])
+        for row in conn.execute("SELECT url FROM audio_cache").fetchall():
+            val = row["url"] or ""
+            if val:
+                referenced.add(val.rsplit("/", 1)[-1])
+
+    removed = 0
+    freed_bytes = 0
+    if AUDIO_DIR.exists():
+        for mp3 in AUDIO_DIR.glob("*.mp3"):
+            if mp3.name not in referenced:
+                try:
+                    freed_bytes += mp3.stat().st_size
+                    mp3.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+    return {"removed_files": removed, "freed_kb": round(freed_bytes / 1024, 1)}

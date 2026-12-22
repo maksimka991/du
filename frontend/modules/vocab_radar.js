@@ -196,10 +196,11 @@ window.DuApp = window.DuApp || {};
           <button type="button" class="btn-secondary vdb-tatoeba-btn" data-wid="${w.id}" data-headword="${esc(w.display_headword)}" title="Знайти популярні стандартні фрази (≤ B1) у Tatoeba">💬 Фрази</button>
         </td>
         <td>
-          <select class="control-select vdb-status-sel" data-wid="${w.id}">
+          <select class="control-select vdb-status-sel" data-wid="${w.id}" data-prev="${esc(w.status)}">
             <option value="backlog" ${w.status === "backlog" ? "selected" : ""}>⏳ У черзі</option>
             <option value="learning" ${w.status === "learning" ? "selected" : ""}>🔥 Вчу</option>
             <option value="mastered" ${w.status === "mastered" ? "selected" : ""}>✅ Знаю</option>
+            ${w.status_manual ? `<option value="auto">🔄 Авто</option>` : ""}
           </select>
         </td>
       </tr>`
@@ -236,11 +237,22 @@ window.DuApp = window.DuApp || {};
 
     wrap.querySelectorAll(".vdb-status-sel").forEach((sel) => {
       sel.addEventListener("change", async () => {
-        await fetch(`/api/words/${sel.dataset.wid}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ status: sel.value }),
-        });
+        const prev = sel.dataset.prev || "backlog";
+        try {
+          const resp = await fetch(`/api/words/${sel.dataset.wid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: sel.value }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          if (sel.value === "auto") {
+            await loadWords();
+          } else {
+            sel.dataset.prev = sel.value;
+          }
+        } catch (_) {
+          sel.value = prev;
+        }
       });
     });
 
@@ -460,10 +472,23 @@ window.DuApp = window.DuApp || {};
       triple_context: "4 · Вгадай за 3 реченнями",
       order_full: "5 · Конструктор Satzklammer",
       order_clause: "6 · Хвіст після сполучника",
+      vanishing: "7 · Розчинення речення",
+      skeleton: "8 · Кістяк речення",
+      audio_zoom: "9 · Аудіо-зум",
+      mini_dialogue: "10 · Міні-діалог",
       context_remix: "11 · Перебудова (Remix)",
       minimal_pairs: "12 · Речення-близнюки",
       story_pack: "13 · Мікро-історії",
       synonyms_nuance: "14 · Синоніми та відтінки",
+    };
+
+    const formatExLabel = (t) => {
+      if (EX_LABELS[t]) return EX_LABELS[t];
+      if (String(t).startsWith("grammar:")) {
+        const parts = String(t).split(":");
+        return `📚 Граматика · ${parts[1] || ""} / ${parts[2] || ""}`;
+      }
+      return t;
     };
 
     const acc = Math.round(((data.total_attempts - data.total_errors) / data.total_attempts) * 100);
@@ -473,7 +498,7 @@ window.DuApp = window.DuApp || {};
         const correct = Number(ex.correct ?? (attempts - Number(ex.errors || 0)));
         const errors = Math.max(0, attempts - correct);
         const exAcc = attempts ? Math.round((correct / attempts) * 100) : 100;
-        const label = EX_LABELS[ex.exercise_type] || ex.exercise_type;
+        const label = ex.label || formatExLabel(ex.exercise_type);
         return `<li><b>${esc(label)}</b> — точність ${exAcc}% (спроб: ${attempts}, помилок: ${errors})</li>`;
       })
       .join("");

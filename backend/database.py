@@ -235,10 +235,13 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_item_progress_word ON item_progress(word_lemma, needs_review);
             """
         )
-        # Легка міграція для збереження ручного статусу слова
+        # Легка міграція для збереження ручного статусу слова та прапорця focus_word у картках
         word_cols = {r["name"] for r in conn.execute("PRAGMA table_info(words)").fetchall()}
         if "status_manual" not in word_cols:
             conn.execute("ALTER TABLE words ADD COLUMN status_manual INTEGER NOT NULL DEFAULT 0")
+        card_cols = {r["name"] for r in conn.execute("PRAGMA table_info(cards)").fetchall()}
+        if "has_focus_word" not in card_cols:
+            conn.execute("ALTER TABLE cards ADD COLUMN has_focus_word INTEGER NOT NULL DEFAULT 1")
         for slug, title, subtitle, icon, order in GRAMMAR_MODULES_SEED:
             conn.execute(
                 """
@@ -359,6 +362,13 @@ def sync_master_vocabulary() -> dict[str, int]:
                         )
 
         # Синхронізуємо картки, які вже мають речення (переводимо їх у learning / mastered)
+        # Не додаємо до словника слів довгі речення із «Фраз з життя» без фокусного слова
+        zashkvar_lemmas = {
+            normalize_lemma(r["word_lemma"])
+            for r in conn.execute(
+                "SELECT DISTINCT word_lemma FROM item_progress WHERE needs_review = 1 AND word_lemma != ''"
+            ).fetchall()
+        }
         card_rows = conn.execute(
             """
             SELECT c.*, COALESCE(r.recall_streak, 0) AS streak
@@ -368,14 +378,19 @@ def sync_master_vocabulary() -> dict[str, int]:
         ).fetchall()
 
         for c in card_rows:
+            if c["category"] == "⚡ Фрази з життя" and not bool(c["has_focus_word"]):
+                continue
             lemma = normalize_lemma(c["headword"])
+            if not lemma:
+                continue
             valid_lemmas.add(lemma)
             spoken = clean_spoken_lemma(c["headword"])
             pos, gender, plural, morph, modules = classify_entry(c["headword"], lemma)
             pos = c["part_of_speech"] or pos
             gender = c["gender"] or gender
             plural = c["plural"] or plural
-            status = "mastered" if c["streak"] >= 2 else "learning"
+            has_zashkvar = lemma in zashkvar_lemmas
+            status = "mastered" if (c["streak"] >= 2 and not has_zashkvar) else "learning"
 
             conn.execute(
                 """
@@ -388,6 +403,7 @@ def sync_master_vocabulary() -> dict[str, int]:
                     status = CASE
                         WHEN words.status_manual = 1 THEN words.status
                         WHEN excluded.status = 'mastered' THEN 'mastered'
+                        WHEN words.status = 'mastered' AND excluded.status = 'learning' THEN 'learning'
                         WHEN words.status = 'backlog' THEN 'learning'
                         ELSE words.status
                     END,
@@ -663,22 +679,35 @@ def get_all_cards(
         params.append(category)
 
     if search:
-        query += " AND (headword LIKE ? OR translation LIKE ? OR category LIKE ?)"
+        query += (
+            " AND (headword LIKE ? OR translation LIKE ? OR category LIKE ?"
+            " OR EXISTS (SELECT 1 FROM sentences AS s WHERE s.card_id = cards.id AND (s.de LIKE ? OR s.uk LIKE ?)))"
+        )
         like_q = f"%{search}%"
-        params.extend([like_q, like_q, like_q])
+        params.extend([like_q, like_q, like_q, like_q, like_q])
 
     query += " ORDER BY id ASC"
     card_rows = conn.execute(query, params).fetchall()
+    if not card_rows:
+        conn.close()
+        return []
+
     popup_index = _build_popup_index(conn)
+    card_ids = [r["id"] for r in card_rows]
+    placeholders = ",".join("?" for _ in card_ids)
+    all_sent_rows = conn.execute(
+        f"SELECT * FROM sentences WHERE card_id IN ({placeholders}) ORDER BY card_id ASC, sort_order ASC, id ASC",
+        card_ids,
+    ).fetchall()
+    sents_by_card: dict[int, list] = {}
+    for s in all_sent_rows:
+        sents_by_card.setdefault(s["card_id"], []).append(s)
 
     result = []
     for row in card_rows:
         card_dict = dict(row)
         card_dict["spoken_lemma"] = clean_spoken_lemma(card_dict["headword"])
-        sent_rows = conn.execute(
-            "SELECT * FROM sentences WHERE card_id = ? ORDER BY sort_order ASC, id ASC",
-            (row["id"],),
-        ).fetchall()
+        sent_rows = sents_by_card.get(row["id"], [])
 
         sentences = []
         for s in sent_rows:
@@ -706,13 +735,47 @@ def get_all_cards(
 
 def get_known_vocabulary(*, reviewed_only: bool = False) -> List[Dict[str, Any]]:
     init_db()
-    conn = get_connection()
-    reviewed = "WHERE id IN (SELECT card_id FROM review_state WHERE recall_streak >= 2)" if reviewed_only else ""
-    rows = conn.execute(
-        f"SELECT headword, translation, category, part_of_speech, mastery_level FROM cards {reviewed} ORDER BY id ASC"
-    ).fetchall()
-    conn.close()
-    return [dict(r) for r in rows]
+    with closing(get_connection()) as conn:
+        if reviewed_only:
+            rows = conn.execute(
+                """
+                SELECT headword, translation, category, part_of_speech, mastery_level
+                FROM cards
+                WHERE id IN (SELECT card_id FROM review_state WHERE recall_streak >= 2)
+                ORDER BY id ASC
+                """
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+        rows = conn.execute(
+            "SELECT headword, translation, category, part_of_speech, mastery_level FROM cards WHERE has_focus_word = 1 ORDER BY id ASC"
+        ).fetchall()
+        seen = {normalize_lemma(r["headword"]) for r in rows}
+        result = [dict(r) for r in rows]
+        word_rows = conn.execute(
+            "SELECT display_headword, lemma, translation, source_list, pos, status FROM words ORDER BY id ASC"
+        ).fetchall()
+        for w in word_rows:
+            if w["lemma"] not in seen:
+                result.append({
+                    "headword": w["display_headword"],
+                    "translation": w["translation"],
+                    "category": w["source_list"],
+                    "part_of_speech": w["pos"],
+                    "mastery_level": 2 if w["status"] == "mastered" else (1 if w["status"] == "learning" else 0),
+                })
+                seen.add(w["lemma"])
+        return result
+
+
+def get_module_word_counts() -> Dict[str, int]:
+    """Single GROUP BY query returning word counts per grammar module (replaces 10× N+1 queries)."""
+    init_db()
+    with closing(get_connection()) as conn:
+        rows = conn.execute(
+            "SELECT module_slug, COUNT(DISTINCT word_id) AS cnt FROM word_modules GROUP BY module_slug"
+        ).fetchall()
+    return {r["module_slug"]: int(r["cnt"]) for r in rows}
 
 
 def sample_vocab_for_prompt(limit: int = 24) -> List[Dict[str, Any]]:
@@ -829,10 +892,42 @@ def get_dictionary_words(
 def update_word_record(word_id: int, status: Optional[str] = None, is_favorite: Optional[int] = None) -> bool:
     init_db()
     with closing(get_connection()) as conn, conn:
-        exists = conn.execute("SELECT 1 FROM words WHERE id = ?", (word_id,)).fetchone()
-        if not exists:
+        wrow = conn.execute("SELECT id, lemma FROM words WHERE id = ?", (word_id,)).fetchone()
+        if not wrow:
             return False
-        if status in {"backlog", "learning", "mastered"}:
+        if status == "auto":
+            lemma = wrow["lemma"]
+            # Перераховуємо автоматичний статус одразу на основі карток та зашкварів
+            has_card = False
+            max_streak = 0
+            for crow in conn.execute(
+                """
+                SELECT c.headword, COALESCE(r.recall_streak, 0) AS streak
+                FROM cards AS c
+                LEFT JOIN review_state AS r ON r.card_id = c.id
+                WHERE c.has_focus_word = 1
+                """
+            ).fetchall():
+                if normalize_lemma(crow["headword"]) == lemma:
+                    has_card = True
+                    max_streak = max(max_streak, int(crow["streak"] or 0))
+            has_zashkvar = bool(
+                conn.execute(
+                    "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
+                    (lemma,),
+                ).fetchone()
+            )
+            if not has_card:
+                recomputed = "backlog"
+            elif max_streak >= 2 and not has_zashkvar:
+                recomputed = "mastered"
+            else:
+                recomputed = "learning"
+            conn.execute(
+                "UPDATE words SET status = ?, status_manual = 0 WHERE id = ?",
+                (recomputed, word_id),
+            )
+        elif status in {"backlog", "learning", "mastered"}:
             conn.execute(
                 "UPDATE words SET status = ?, status_manual = 1 WHERE id = ?",
                 (status, word_id),
@@ -847,15 +942,22 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
     init_db()
     clean_de = de_text.strip()
     clean_uk = uk_text.strip()
+    clean_focus = focus_word.strip()
+    has_focus = 1 if clean_focus else 0
     now = datetime.now().isoformat(timespec="seconds")
     category = "⚡ Фрази з життя"
-    headword = focus_word.strip() or (clean_de[:38] + ("…" if len(clean_de) > 38 else ""))
+    headword = clean_focus or (clean_de[:38] + ("…" if len(clean_de) > 38 else ""))
 
     with closing(get_connection()) as conn, conn:
-        existing_sent = conn.execute(
-            "SELECT id, card_id FROM sentences WHERE LOWER(TRIM(de)) = LOWER(?)",
-            (clean_de,),
-        ).fetchone()
+        # Unicode-безпечна дедуплікація (casefold коректно обробляє ä/ö/ü/ß)
+        de_cf = clean_de.casefold()
+        existing_sent = next(
+            (
+                r for r in conn.execute("SELECT id, card_id, de FROM sentences").fetchall()
+                if (r["de"] or "").strip().casefold() == de_cf
+            ),
+            None,
+        )
         if existing_sent:
             return {
                 "card_id": existing_sent["card_id"],
@@ -882,13 +984,15 @@ def add_live_phrase(de_text: str, uk_text: str, focus_word: str = "", note: str 
         ).fetchone()
         if card_row:
             card_id = card_row["id"]
+            if has_focus:
+                conn.execute("UPDATE cards SET has_focus_word = 1 WHERE id = ?", (card_id,))
         else:
             card_id = conn.execute(
                 """
-                INSERT INTO cards (pack_id, headword, translation, category, pack_type, part_of_speech, created_at)
-                VALUES (?, ?, ?, ?, 'word_list', 'phrase', ?)
+                INSERT INTO cards (pack_id, headword, translation, category, pack_type, part_of_speech, has_focus_word, created_at)
+                VALUES (?, ?, ?, ?, 'word_list', 'phrase', ?, ?)
                 """,
-                (pack_id, headword, clean_uk, category, now),
+                (pack_id, headword, clean_uk, category, has_focus, now),
             ).lastrowid
 
         notes = [note.strip()] if note.strip() else ["Додано власноруч із живого контексту."]
@@ -971,6 +1075,7 @@ def record_exercise_attempt(
     grammar_tag: str = "",
     item_key: str = "",
     revealed: bool = False,
+    log_error: bool = True,
 ) -> Dict[str, Any]:
     init_db()
     now_dt = datetime.now(timezone.utc)
@@ -980,13 +1085,14 @@ def record_exercise_attempt(
 
     item_state: Dict[str, Any] = {}
     with closing(get_connection()) as conn, conn:
-        conn.execute(
-            """
-            INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            (exercise_type, module_slug, word_lemma, grammar_tag, 1 if effective_ok else 0, now_iso),
-        )
+        if log_error:
+            conn.execute(
+                """
+                INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (exercise_type, module_slug, word_lemma, grammar_tag, 1 if effective_ok else 0, now_iso),
+            )
 
         if item_key:
             prev = conn.execute(
@@ -1052,7 +1158,8 @@ def record_exercise_attempt(
                 "next_due_at": next_due_iso,
             }
 
-        # Якщо по слову стався зашквар, а його картка у SRS схована далеко (> 1 дня) — м'яко підсуваємо на завтра
+        # Якщо по слову стався зашквар, скидаємо SRS-серію і обмежуємо інтервал (макс. 1 день),
+        # щоб наступне «Згадав» не подвоювало старий довгий інтервал
         if not effective_ok and norm_lemma:
             tomorrow_iso = (now_dt + timedelta(days=1)).isoformat()
             card_rows = conn.execute("SELECT id, headword FROM cards").fetchall()
@@ -1061,10 +1168,16 @@ def record_exercise_attempt(
                     conn.execute(
                         """
                         UPDATE review_state
-                        SET due_at = ?
-                        WHERE card_id = ? AND due_at > ?
+                        SET due_at = CASE WHEN due_at > ? THEN ? ELSE due_at END,
+                            recall_streak = 0,
+                            interval_minutes = CASE WHEN interval_minutes > 1440 THEN 1440 ELSE interval_minutes END
+                        WHERE card_id = ?
                         """,
-                        (tomorrow_iso, crow["id"], tomorrow_iso),
+                        (tomorrow_iso, tomorrow_iso, crow["id"]),
+                    )
+                    conn.execute(
+                        "UPDATE words SET status = 'learning' WHERE lemma = ? AND status_manual = 0 AND status = 'mastered'",
+                        (norm_lemma,),
                     )
                     break
 
@@ -1076,6 +1189,14 @@ def get_item_progress_map() -> Dict[str, Dict[str, Any]]:
     with closing(get_connection()) as conn:
         rows = conn.execute("SELECT * FROM item_progress").fetchall()
     return {r["item_key"]: dict(r) for r in rows}
+
+
+def get_weak_items_count() -> int:
+    init_db()
+    with closing(get_connection()) as conn:
+        return int(
+            conn.execute("SELECT COUNT(*) FROM item_progress WHERE needs_review = 1").fetchone()[0] or 0
+        )
 
 
 def get_weak_items_list(limit: int = 25) -> List[Dict[str, Any]]:

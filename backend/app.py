@@ -24,6 +24,7 @@ from backend.database import (
 )
 from backend.tts_service import (
     AUDIO_DIR,
+    cleanup_orphan_audio_files,
     synthesize_text,
     generate_missing_audio_all,
     VOICE_DE_MALE,
@@ -34,9 +35,11 @@ from backend.review import Rating, get_review_queue, record_review
 from backend.exercise_engine import (
     build_context_exercises,
     compute_word_mastery_map,
+    format_exercise_label,
     get_grammar_labs_overview,
     get_grammar_lab_detail,
     get_progress_dashboard,
+    migrate_legacy_grammar_keys,
 )
 from backend.mp3_exporter import build_mp3_lesson
 from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
@@ -64,7 +67,7 @@ class CardStatusUpdate(BaseModel):
 
 
 class WordStatusUpdate(BaseModel):
-    status: Optional[Literal["backlog", "learning", "mastered"]] = None
+    status: Optional[Literal["backlog", "learning", "mastered", "auto"]] = None
     is_favorite: Optional[int] = Field(None, ge=0, le=1)
 
 
@@ -84,6 +87,7 @@ class ExerciseAttemptRequest(BaseModel):
     grammar_tag: str = ""
     item_key: str = ""
     revealed: bool = False
+    log_error: bool = True
 
 
 class PromptBuildRequest(BaseModel):
@@ -123,6 +127,7 @@ async def startup_event():
         except Exception as e:
             print(f"[Startup Warning] Could not import starter pack: {e}")
     sync_master_vocabulary()
+    migrate_legacy_grammar_keys()
 
 
 @app.get("/api/health")
@@ -286,8 +291,9 @@ def api_record_attempt(req: ExerciseAttemptRequest):
         grammar_tag=req.grammar_tag,
         item_key=req.item_key,
         revealed=req.revealed,
+        log_error=req.log_error,
     )
-    if req.item_key.startswith("wb:") or req.word_lemma:
+    if req.item_key.startswith("wb:") and req.word_lemma:
         compute_word_mastery_map(sync_db_status=True)
     return {"ok": True, "item_state": item_state}
 
@@ -299,7 +305,10 @@ def api_progress_dashboard():
 
 @app.get("/api/radar")
 def api_get_radar():
-    return get_mistake_radar()
+    data = get_mistake_radar()
+    for row in data.get("by_exercise", []):
+        row["label"] = format_exercise_label(row.get("exercise_type", ""))
+    return data
 
 
 @app.get("/api/export-mp3")
@@ -441,6 +450,11 @@ async def api_import_pack(req: PackImportRequest):
 async def api_generate_audio(force: bool = False):
     stats = await generate_missing_audio_all(force=force)
     return {"ok": True, "stats": stats}
+
+
+@app.post("/api/audio/cleanup")
+def api_cleanup_audio():
+    return {"ok": True, **cleanup_orphan_audio_files()}
 
 
 @app.post("/api/tts")

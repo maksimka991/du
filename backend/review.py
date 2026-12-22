@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from backend.database import get_connection
-from backend.vocab_parser import clean_spoken_lemma
+from backend.vocab_parser import clean_spoken_lemma, normalize_lemma
 
 Rating = Literal["again", "hard", "good"]
 DAY = 24 * 60
@@ -98,11 +98,29 @@ def get_review_queue() -> list[dict]:
     return queue
 
 
+def get_review_due_count() -> int:
+    with closing(get_connection()) as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) FROM cards AS c
+            LEFT JOIN review_state AS r ON r.card_id = c.id
+            WHERE EXISTS (SELECT 1 FROM sentences AS s0 WHERE s0.card_id = c.id)
+              AND (r.due_at IS NULL OR r.due_at <= ?)
+            """,
+            (utc_now().isoformat(),),
+        ).fetchone()
+    return int(row[0] or 0)
+
+
 def record_review(card_id: int, rating: Rating) -> dict:
     with closing(get_connection()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         now = utc_now()
-        if not conn.execute("SELECT 1 FROM sentences WHERE card_id = ? LIMIT 1", (card_id,)).fetchone():
+        card_row = conn.execute(
+            "SELECT headword FROM cards WHERE id = ? AND EXISTS (SELECT 1 FROM sentences WHERE card_id = cards.id LIMIT 1)",
+            (card_id,),
+        ).fetchone()
+        if not card_row:
             raise LookupError("Картка для повторення відсутня.")
 
         previous = conn.execute("SELECT * FROM review_state WHERE card_id = ?", (card_id,)).fetchone()
@@ -130,4 +148,17 @@ def record_review(card_id: int, rating: Rating) -> dict:
             "INSERT INTO review_history (card_id, rating, reviewed_at, due_at) VALUES (?, ?, ?, ?)",
             (card_id, rating, now.isoformat(), due_at),
         )
+        # Синхронізуємо статус слова в words наживо (якщо статус не зафіксовано вручну)
+        norm_l = normalize_lemma(card_row["headword"])
+        has_zashkvar = bool(
+            conn.execute(
+                "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
+                (norm_l,),
+            ).fetchone()
+        )
+        if rating in ("again", "hard") or has_zashkvar:
+            conn.execute(
+                "UPDATE words SET status = 'learning' WHERE lemma = ? AND status_manual = 0 AND status != 'backlog'",
+                (norm_l,),
+            )
     return {"card_id": card_id, "due_at": due_at, "interval_minutes": minutes, "recall_streak": streak}

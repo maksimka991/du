@@ -23,6 +23,30 @@ window.DuApp = window.DuApp || {};
 
   const RATINGS_STORAGE_KEY = "du_exercise_ratings_v1";
   const AUTOSPEAK_STORAGE_KEY = "du_auto_speak_after_answer";
+  const WB_POS_STORAGE_KEY = "du_wb_positions_v1";
+
+  function loadWbPositions() {
+    try {
+      return JSON.parse(localStorage.getItem(WB_POS_STORAGE_KEY) || "{}") || {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveWbPositions(map) {
+    try {
+      localStorage.setItem(WB_POS_STORAGE_KEY, JSON.stringify({
+        idxByKey: map || {},
+        activeKey: wb?.activeKey || "cloze_grammar",
+      }));
+    } catch (_) {}
+  }
+
+  const savedWbRaw = loadWbPositions();
+  const savedIdxMap = savedWbRaw.idxByKey && typeof savedWbRaw.idxByKey === "object" ? savedWbRaw.idxByKey : savedWbRaw;
+  const savedActiveKey = typeof savedWbRaw.activeKey === "string" && EXERCISE_TABS.some((t) => t.key === savedWbRaw.activeKey)
+    ? savedWbRaw.activeKey
+    : "cloze_grammar";
 
   function isAutoSpeakEnabled() {
     try {
@@ -153,8 +177,8 @@ window.DuApp = window.DuApp || {};
   const wb = {
     data: null,
     exerciseProgress: {},
-    activeKey: "cloze_grammar",
-    idxByKey: {},
+    activeKey: savedActiveKey,
+    idxByKey: savedIdxMap,
     ladder: false,
     smart: true,
     category: "all",
@@ -188,7 +212,7 @@ window.DuApp = window.DuApp || {};
     const ep = wb.exerciseProgress[exKey];
     if (ep && prevStatus !== nextStatus) {
       if (prevStatus === "failed") ep.failed = Math.max(0, ep.failed - 1);
-      else if (prevStatus === "passed" || prevStatus === "due") ep.passed = Math.max(0, ep.passed - 1);
+      else if (prevStatus === "passed") ep.passed = Math.max(0, ep.passed - 1);
       if (nextStatus === "failed") ep.failed += 1;
       else if (nextStatus === "passed") ep.passed += 1;
       renderSubtabs();
@@ -207,12 +231,9 @@ window.DuApp = window.DuApp || {};
     return String(str ?? "").trim().replace(/\s+/g, " ").toLowerCase();
   }
 
-  async function logAttempt(exerciseType, isCorrect, wordLemma, grammarTag, item = null, revealed = false) {
-    if (item) {
-      updateLocalItemProgress(item, exerciseType, isCorrect, revealed);
-    }
+  async function logAttempt(exerciseType, isCorrect, wordLemma, grammarTag, item = null, revealed = false, logError = true) {
     try {
-      await fetch("/api/exercises/attempt", {
+      const res = await fetch("/api/exercises/attempt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -222,10 +243,18 @@ window.DuApp = window.DuApp || {};
           grammar_tag: grammarTag || "",
           item_key: item?.item_key || "",
           revealed: Boolean(revealed),
+          log_error: Boolean(logError),
         }),
       });
+      if (!res.ok) return false;
+      if (item) {
+        updateLocalItemProgress(item, exerciseType, isCorrect, revealed);
+      }
       window.DuApp.refreshReviewBadge?.();
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   function deterministicShuffle(arr, seedStr) {
@@ -370,6 +399,7 @@ window.DuApp = window.DuApp || {};
         wb.vanishingStep = 0;
         wb.zoomStep = 0;
         wb.orderPicked = [];
+        saveWbPositions(wb.idxByKey);
         renderSubtabs();
         renderActiveExercise();
       });
@@ -393,6 +423,7 @@ window.DuApp = window.DuApp || {};
     const nextIdx = Math.max(0, Math.min(currentIndex() + delta, items.length - 1));
     if (nextIdx === currentIndex()) return;
     wb.idxByKey[wb.activeKey] = nextIdx;
+    saveWbPositions(wb.idxByKey);
     wb.vanishingStep = 0;
     wb.zoomStep = 0;
     wb.orderPicked = [];
@@ -628,15 +659,21 @@ window.DuApp = window.DuApp || {};
 
     const checkBtn = actions.querySelector("#wb-check-btn");
     const showAnsBtn = actions.querySelector("#wb-show-ans");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
+    let usedHint = false;
     let solved = false;
     const check = (revealOnly = false, clickedChip = null) => {
       if (solved && !revealOnly) return;
       const ok = !revealOnly && norm(inp.value) === norm(item.answer);
-      const shouldLog = (!revealOnly && !loggedFirstAttempt) || (revealOnly && !solved && !loggedFirstAttempt);
+      const effectiveReveal = Boolean(revealOnly) || (ok && usedHint);
+      const nextStatus = ok && !effectiveReveal ? "passed" : "failed";
+      const shouldLog = !errorLogged || lastLoggedStatus !== nextStatus;
       if (shouldLog) {
-        loggedFirstAttempt = true;
-        logAttempt(modeKey, ok, item.word_lemma || item.headword, item.grammar_tag, item, revealOnly);
+        const logErr = !errorLogged;
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+        logAttempt(modeKey, ok, item.word_lemma || item.headword, item.grammar_tag, item, effectiveReveal, logErr);
       }
 
       inp.classList.toggle("wb-input-ok", ok);
@@ -693,6 +730,7 @@ window.DuApp = window.DuApp || {};
     const hintBtn = actions.querySelector("#wb-hint-letter");
     if (hintBtn) {
       hintBtn.addEventListener("click", () => {
+        usedHint = true;
         const cur = inp.value;
         const ans = item.answer;
         let matchLen = 0;
@@ -750,16 +788,19 @@ window.DuApp = window.DuApp || {};
 
     const tcCheckBtn = actions.querySelector("#tc-check");
     const tcRevealBtn = actions.querySelector("#tc-reveal");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
     let solved = false;
     const verify = (reveal = false) => {
       if (solved && !reveal) return;
       const val = norm(inp.value);
       const ok = !reveal && (val === norm(item.answer_headword) || val === norm(item.bare_answer));
-      const shouldLog = (!reveal && !loggedFirstAttempt) || (reveal && !solved && !loggedFirstAttempt);
-      if (shouldLog) {
-        loggedFirstAttempt = true;
-        logAttempt("triple_context", ok, item.answer_headword, "Вгадай за 3 контекстами", item, reveal);
+      const nextStatus = ok && !reveal ? "passed" : "failed";
+      if (!errorLogged || lastLoggedStatus !== nextStatus) {
+        const logErr = !errorLogged;
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+        logAttempt("triple_context", ok, item.answer_headword, "Вгадай за 3 контекстами", item, reveal, logErr);
       }
       inp.classList.toggle("wb-input-ok", ok);
       inp.classList.toggle("wb-input-revealed", reveal);
@@ -888,7 +929,8 @@ window.DuApp = window.DuApp || {};
     body.appendChild(fb);
 
     const ordCheckBtn = actions.querySelector("#ord-check");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
     let solved = false;
     const checkOrder = (reveal = false) => {
       if (solved && !reveal) return;
@@ -905,10 +947,12 @@ window.DuApp = window.DuApp || {};
         wb.orderPicked.length === sourceChunks.length &&
         wb.orderPicked.every((x, i) => norm(x.text) === norm(sourceChunks[i]));
 
-      const shouldLog = (!reveal && !loggedFirstAttempt) || (reveal && !solved && !loggedFirstAttempt);
-      if (shouldLog) {
-        loggedFirstAttempt = true;
-        logAttempt(isClauseTail ? "order_clause" : "order_full", ok, item.headword, item.grammar_tag, item, reveal);
+      const nextStatus = ok && !reveal ? "passed" : "failed";
+      if (!errorLogged || lastLoggedStatus !== nextStatus) {
+        const logErr = !errorLogged;
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+        logAttempt(isClauseTail ? "order_clause" : "order_full", ok, item.headword, item.grammar_tag, item, reveal, logErr);
       }
 
       // Highlight each placed chip in dropZone
@@ -980,7 +1024,11 @@ window.DuApp = window.DuApp || {};
         </button>
       </div>
       <div id="van-reveal" class="status-box hidden">
-        🇩🇪 <strong>${esc(item.step1_full)}</strong>
+        <div>🇩🇪 <strong>${esc(item.step1_full)}</strong></div>
+        <div class="form-actions" style="margin-top:8px;">
+          <button type="button" class="btn-secondary btn-sm" id="van-mark-fail">❌ Повторити ще</button>
+          <button type="button" class="btn-primary btn-sm" id="van-mark-ok">✅ Відтворив чисто</button>
+        </div>
       </div>
     `;
 
@@ -993,6 +1041,22 @@ window.DuApp = window.DuApp || {};
     body.querySelector("#van-audio").addEventListener("click", () => {
       window.DuApp.playUrlOrTts(item.audio_de_normal, item.step1_full, "de", false);
     });
+    const lockAndRate = async (btn, otherBtn, exKey, isOk, lemma, tag) => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      if (otherBtn) otherBtn.disabled = true;
+      const saved = await logAttempt(exKey, isOk, lemma, tag, item, false, true);
+      if (!saved) {
+        btn.disabled = false;
+        if (otherBtn) otherBtn.disabled = false;
+        return;
+      }
+      stepItem(1);
+    };
+    const vFailBtn = body.querySelector("#van-mark-fail");
+    const vOkBtn = body.querySelector("#van-mark-ok");
+    vFailBtn?.addEventListener("click", () => lockAndRate(vFailBtn, vOkBtn, "vanishing", false, item.headword, item.grammar_tag));
+    vOkBtn?.addEventListener("click", () => lockAndRate(vOkBtn, vFailBtn, "vanishing", true, item.headword, item.grammar_tag));
     body.querySelector("#van-next-step").addEventListener("click", () => {
       if (wb.vanishingStep < 3) {
         wb.vanishingStep++;
@@ -1055,14 +1119,18 @@ window.DuApp = window.DuApp || {};
     body.querySelector("#sk-speak-btn").addEventListener("click", () => {
       window.DuApp.playUrlOrTts(item.audio_de_normal, item.full_de, "de", false);
     });
-    body.querySelector("#sk-rate-err").addEventListener("click", () => {
-      logAttempt("skeleton", false, item.headword, item.grammar_tag);
+    const skErrBtn = body.querySelector("#sk-rate-err");
+    const skOkBtn = body.querySelector("#sk-rate-ok");
+    const skRate = async (btn, other, ok) => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      other.disabled = true;
+      const saved = await logAttempt("skeleton", ok, item.headword, item.grammar_tag, item, false, true);
+      if (!saved) { btn.disabled = false; other.disabled = false; return; }
       stepItem(1);
-    });
-    body.querySelector("#sk-rate-ok").addEventListener("click", () => {
-      logAttempt("skeleton", true, item.headword, item.grammar_tag);
-      stepItem(1);
-    });
+    };
+    skErrBtn.addEventListener("click", () => skRate(skErrBtn, skOkBtn, false));
+    skOkBtn.addEventListener("click", () => skRate(skOkBtn, skErrBtn, true));
   }
 
   // 9. Аудіо-зум
@@ -1081,11 +1149,27 @@ window.DuApp = window.DuApp || {};
         <ul style="margin-top:6px; margin-left:18px;">
           ${(item.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
         </ul>
+        <div class="form-actions" style="margin-top:8px;">
+          <button type="button" class="btn-secondary btn-sm" id="az-mark-fail">❌ Не розібрав на слух</button>
+          <button type="button" class="btn-primary btn-sm" id="az-mark-ok">✅ Усе зрозумів на слух</button>
+        </div>
       </div>
     `;
     if (z >= 2) {
       window.DuApp.renderInteractiveSentence(body.querySelector("#az-de-box"), item.full_de, item.tokens || []);
     }
+    const azFailBtn = body.querySelector("#az-mark-fail");
+    const azOkBtn = body.querySelector("#az-mark-ok");
+    const azRate = async (btn, other, ok) => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      if (other) other.disabled = true;
+      const saved = await logAttempt("audio_zoom", ok, item.headword, item.grammar_tag, item, false, true);
+      if (!saved) { btn.disabled = false; if (other) other.disabled = false; return; }
+      stepItem(1);
+    };
+    azFailBtn?.addEventListener("click", () => azRate(azFailBtn, azOkBtn, false));
+    azOkBtn?.addEventListener("click", () => azRate(azOkBtn, azFailBtn, true));
     body.querySelector("#az-play-1x").addEventListener("click", () => {
       wb.zoomStep = 0;
       renderActiveExercise();
@@ -1153,14 +1237,18 @@ window.DuApp = window.DuApp || {};
       }
     });
     body.querySelector("#dlg-speak-a").addEventListener("click", () => window.DuApp.playSingleTTS(item.model_reply_de, "de", false, false));
-    body.querySelector("#dlg-err").addEventListener("click", () => {
-      logAttempt("mini_dialogue", false, item.word_lemma, item.grammar_tag);
+    const dlgErrBtn = body.querySelector("#dlg-err");
+    const dlgOkBtn = body.querySelector("#dlg-ok");
+    const dlgRate = async (btn, other, ok) => {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      other.disabled = true;
+      const saved = await logAttempt("mini_dialogue", ok, item.word_lemma, item.grammar_tag, item, false, true);
+      if (!saved) { btn.disabled = false; other.disabled = false; return; }
       stepItem(1);
-    });
-    body.querySelector("#dlg-ok").addEventListener("click", () => {
-      logAttempt("mini_dialogue", true, item.word_lemma, item.grammar_tag);
-      stepItem(1);
-    });
+    };
+    dlgErrBtn.addEventListener("click", () => dlgRate(dlgErrBtn, dlgOkBtn, false));
+    dlgOkBtn.addEventListener("click", () => dlgRate(dlgOkBtn, dlgErrBtn, true));
   }
 
   // 11. Перебудова речення (Context Remix)
@@ -1228,7 +1316,8 @@ window.DuApp = window.DuApp || {};
 
     const rmxCheckBtn = actions.querySelector("#rmx-check");
     const rmxShowBtn = actions.querySelector("#rmx-show");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
     let solved = false;
     const verify = (reveal = false) => {
       if (solved && !reveal) return;
@@ -1242,10 +1331,12 @@ window.DuApp = window.DuApp || {};
         inp.classList.toggle("wb-input-err", !reveal && !oneOk);
       });
       const allOk = !reveal && correctCount === inputs.length;
-      const shouldLog = (!reveal && !loggedFirstAttempt) || (reveal && !solved && !loggedFirstAttempt);
-      if (shouldLog) {
-        loggedFirstAttempt = true;
-        logAttempt("context_remix", allOk, item.word_lemma, item.grammar_tag, item, reveal);
+      const nextStatus = allOk && !reveal ? "passed" : "failed";
+      if (!errorLogged || lastLoggedStatus !== nextStatus) {
+        const logErr = !errorLogged;
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+        logAttempt("context_remix", allOk, item.word_lemma, item.grammar_tag, item, reveal, logErr);
       }
 
       fb.classList.remove("hidden");
@@ -1374,7 +1465,8 @@ window.DuApp = window.DuApp || {};
 
     const mpCheckBtn = actions.querySelector("#mp-check");
     const mpShowBtn = actions.querySelector("#mp-show");
-    let loggedFirstAttempt = false;
+    let errorLogged = false;
+    let lastLoggedStatus = "";
     let solved = false;
     const verify = (reveal = false) => {
       if (solved && !reveal) return;
@@ -1389,10 +1481,12 @@ window.DuApp = window.DuApp || {};
       const resB = reveal ? { ok: true, html: "" } : summarizeGroup("Ситуація Б", inputsB);
       const correctCount = allInputs.filter((i) => norm(i.value) === norm(i.dataset.expected)).length;
       const allOk = !reveal && resA.ok && resB.ok;
-      const shouldLog = (!reveal && !loggedFirstAttempt) || (reveal && !solved && !loggedFirstAttempt);
-      if (shouldLog) {
-        loggedFirstAttempt = true;
-        logAttempt("minimal_pairs", allOk, item.word_lemma, item.grammar_tag, item, reveal);
+      const nextStatus = allOk && !reveal ? "passed" : "failed";
+      if (!errorLogged || lastLoggedStatus !== nextStatus) {
+        const logErr = !errorLogged;
+        errorLogged = true;
+        lastLoggedStatus = nextStatus;
+        logAttempt("minimal_pairs", allOk, item.word_lemma, item.grammar_tag, item, reveal, logErr);
       }
 
       fb.classList.remove("hidden");
@@ -1539,7 +1633,8 @@ window.DuApp = window.DuApp || {};
       const fb = document.createElement("div");
       fb.className = "status-box hidden";
 
-      let loggedFirstAttempt = false;
+      let errorLogged = false;
+      let lastLoggedStatus = "";
       let solved = false;
       const checkStory = () => {
         if (solved) return;
@@ -1552,9 +1647,12 @@ window.DuApp = window.DuApp || {};
           inp.classList.toggle("wb-input-err", !ok);
         });
         const allOk = correct === inputs.length;
-        if (!loggedFirstAttempt) {
-          loggedFirstAttempt = true;
-          logAttempt("story_pack", allOk, "", "Мікро-історія", item, false);
+        const nextStatus = allOk ? "passed" : "failed";
+        if (!errorLogged || lastLoggedStatus !== nextStatus) {
+          const logErr = !errorLogged;
+          errorLogged = true;
+          lastLoggedStatus = nextStatus;
+          logAttempt("story_pack", allOk, "", "Мікро-історія", item, false, logErr);
         }
         if (allOk) {
           solved = true;
@@ -1581,9 +1679,11 @@ window.DuApp = window.DuApp || {};
       checkBtn.addEventListener("click", checkStory);
 
       showBtn.addEventListener("click", () => {
-        if (!solved && !loggedFirstAttempt) {
-          loggedFirstAttempt = true;
-          logAttempt("story_pack", false, "", "Мікро-історія", item, true);
+        if (!solved && lastLoggedStatus !== "failed") {
+          const logErr = !errorLogged;
+          errorLogged = true;
+          lastLoggedStatus = "failed";
+          logAttempt("story_pack", false, "", "Мікро-історія", item, true, logErr);
         }
         solved = true;
         checkBtn.disabled = true;
@@ -1624,23 +1724,43 @@ window.DuApp = window.DuApp || {};
     nuanceBox.className = "wb-nuance-table hidden";
 
     const shuffledOptions = deterministicShuffle(item.options || [], item.id || item.prompt_de);
+    let synErrorLogged = false;
+    let synLastStatus = "";
+    let synSolved = false;
     shuffledOptions.forEach((opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "btn-secondary wb-opt-btn";
       btn.textContent = opt;
       btn.addEventListener("click", () => {
+        if (synSolved) return;
         const ok = norm(opt) === norm(item.answer);
-        logAttempt("synonyms_nuance", ok, item.answer, `Синоніми: ${item.cluster_title}`, item, false);
+        const nextStatus = ok ? "passed" : "failed";
+        if (!synErrorLogged || synLastStatus !== nextStatus) {
+          const logErr = !synErrorLogged;
+          synErrorLogged = true;
+          synLastStatus = nextStatus;
+          logAttempt("synonyms_nuance", ok, item.answer, `Синоніми: ${item.cluster_title}`, item, false, logErr);
+        }
+
+        if (!ok) {
+          btn.disabled = true;
+          btn.classList.add("wb-opt-wrong");
+          fb.className = "status-box error";
+          fb.innerHTML = `<div><strong>❌ Не зовсім підходить у цьому контексті — обери інший синонім.</strong></div>`;
+          fb.classList.remove("hidden");
+          return;
+        }
+
+        synSolved = true;
         optsRow.querySelectorAll("button").forEach((b) => {
           b.disabled = true;
           if (norm(b.textContent) === norm(item.answer)) b.classList.add("wb-opt-correct");
-          else if (b === btn && !ok) b.classList.add("wb-opt-wrong");
         });
 
-        fb.className = `status-box ${ok ? "" : "error"}`;
+        fb.className = "status-box";
         fb.innerHTML = `
-          <div>${ok ? "✅ Точно в ціль!" : `❌ Краще підходить: <strong>${esc(item.answer)}</strong>.`} ${esc(item.explanation)}</div>
+          <div>✅ Точно в ціль! ${esc(item.explanation)}</div>
           <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="audio-chip" id="wb-syn-speak">🔊</button>
             <strong>${esc(item.full_de)}</strong>
@@ -1677,6 +1797,7 @@ window.DuApp = window.DuApp || {};
       catSel.addEventListener("change", () => {
         wb.category = catSel.value;
         wb.idxByKey = {};
+        saveWbPositions(wb.idxByKey);
         loadWorkbenchData();
       });
     }
@@ -1684,6 +1805,7 @@ window.DuApp = window.DuApp || {};
       ladChk.addEventListener("change", () => {
         wb.ladder = ladChk.checked;
         wb.idxByKey = {};
+        saveWbPositions(wb.idxByKey);
         loadWorkbenchData();
       });
     }
@@ -1692,6 +1814,7 @@ window.DuApp = window.DuApp || {};
       smartChk.addEventListener("change", () => {
         wb.smart = smartChk.checked;
         wb.idxByKey = {};
+        saveWbPositions(wb.idxByKey);
         loadWorkbenchData();
       });
     }
