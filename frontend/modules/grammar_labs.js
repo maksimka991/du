@@ -32,6 +32,7 @@ window.DuApp = window.DuApp || {};
   function statusBadgeHtml(prog) {
     const st = prog?.status || "new";
     if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Помилка — повторити</span>`;
+    if (st === "hinted") return `<span class="item-status-badge status-due">🟡 З підказкою — повторити</span>`;
     if (st === "passed") return `<span class="item-status-badge status-passed">✅ Пройдено</span>`;
     if (st === "due") return `<span class="item-status-badge status-due">⏰ Час повторити</span>`;
     return `<span class="item-status-badge">🆕 Нове</span>`;
@@ -302,7 +303,7 @@ window.DuApp = window.DuApp || {};
         });
         const spokenFull = buildFullSentence();
         fb.innerHTML = `
-          <div><strong>${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
+          <div><strong id="gl-feedback-headline">${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
           <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="audio-chip" id="gl-speak-ans" title="Озвучити речення">🔊</button>
             <strong>${esc(spokenFull)}</strong>
@@ -336,23 +337,40 @@ window.DuApp = window.DuApp || {};
             item_key: item.item_key || "",
             revealed: Boolean(revealOnly),
             log_error: logErr,
+            same_screen_retry: !logErr && ok && !revealOnly,
           }),
         });
         if (seq !== attemptSeq) return;
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json().catch(() => ({}));
+        const itemState = data?.item_state || null;
         errorLogged = true;
         lastLoggedStatus = nextStatus;
 
         const prevStatus = item.progress?.status || "new";
-        item.progress = { ...(item.progress || {}), status: nextStatus, needs_review: nextStatus === "failed" };
+        const actualStatus = itemState?.status || nextStatus;
+        const actualNeedsReview =
+          itemState && typeof itemState.needs_review !== "undefined"
+            ? Boolean(itemState.needs_review)
+            : actualStatus === "failed";
+        item.progress = {
+          ...(item.progress || {}),
+          status: actualStatus,
+          needs_review: actualNeedsReview,
+          resolution_state: itemState?.resolution_state || item.progress?.resolution_state || "none",
+        };
+        const hl = fb.querySelector("#gl-feedback-headline");
+        if (hl && itemState?.resolution_state === "fixed_same_screen") {
+          hl.textContent = "✔ Виправлено! Перевіримо ще раз без підказок пізніше:";
+        }
         const slot = stage.querySelector("#gl-item-status-slot");
         if (slot) slot.innerHTML = statusBadgeHtml(item.progress);
 
-        if (prevStatus !== nextStatus) {
+        if (prevStatus !== actualStatus) {
           if (prevStatus === "failed") sub.failed_items = Math.max(0, (sub.failed_items || 0) - 1);
           else if (prevStatus === "passed") sub.passed_items = Math.max(0, (sub.passed_items || 0) - 1);
-          if (nextStatus === "failed") sub.failed_items = (sub.failed_items || 0) + 1;
-          else if (nextStatus === "passed") sub.passed_items = (sub.passed_items || 0) + 1;
+          if (actualStatus === "failed") sub.failed_items = (sub.failed_items || 0) + 1;
+          else if (actualStatus === "passed") sub.passed_items = (sub.passed_items || 0) + 1;
           renderSubExerciseTabs();
         }
         loadModulesList(true);

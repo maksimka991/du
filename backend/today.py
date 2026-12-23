@@ -504,7 +504,7 @@ def get_today_session(limit: int = 12, now: Optional[datetime] = None) -> dict[s
         add_item(_resolve_progress_item(row, wb_index, gr_index, progress_map, now_iso, source))
 
     # 2. Слова, яким настав час за розкладом (тип кроку залежить від mastery_stage)
-    due_words = get_review_queue(now=now)
+    due_words = get_review_queue(now=now, limit=None)
     grammar_reserve = min(2, max(1, limit // 5)) if limit >= 5 else 0
     max_words = 5 if limit <= 12 else 8
     word_slots = min(max_words, max(0, limit - len(selected) - grammar_reserve))

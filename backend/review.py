@@ -28,16 +28,21 @@ def _format_interval_label(minutes: int) -> str:
     return interval_label(minutes)
 
 
-def get_review_queue(direction: Optional[str] = None, now: Optional[datetime] = None) -> list[dict]:
+def get_review_queue(
+    direction: Optional[str] = None,
+    now: Optional[datetime] = None,
+    limit: Optional[int] = 50,
+) -> list[dict]:
     """
     Повертає чергу карток на повторення, ротуючи всі рівні речень картки
     (просте -> середнє -> складніше) залежно від кількості попередніх повторень цієї картки.
     """
     now = now or utc_now()
     today = now.date().isoformat()
+    limit_sql = f"LIMIT {int(limit)}" if limit is not None and int(limit) > 0 else ""
     with closing(get_connection()) as conn:
         due_cards = conn.execute(
-            """
+            f"""
             SELECT c.id AS card_id,
                    c.headword AS card_headword,
                    c.translation AS card_translation,
@@ -53,7 +58,7 @@ def get_review_queue(direction: Optional[str] = None, now: Optional[datetime] = 
             WHERE EXISTS (SELECT 1 FROM sentences AS s0 WHERE s0.card_id = c.id)
               AND (r.due_at IS NULL OR r.due_at <= ?)
             ORDER BY r.due_at IS NULL, r.due_at, c.id
-            LIMIT 50
+            {limit_sql}
             """,
             (now.isoformat(),),
         ).fetchall()

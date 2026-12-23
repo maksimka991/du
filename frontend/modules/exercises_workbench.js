@@ -192,19 +192,26 @@ window.DuApp = window.DuApp || {};
   function statusBadgeHtml(prog) {
     const st = prog?.status || "new";
     if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Помилка — повторити</span>`;
+    if (st === "hinted") return `<span class="item-status-badge status-due">🟡 З підказкою — повторити</span>`;
     if (st === "passed") return `<span class="item-status-badge status-passed">✅ Пройдено</span>`;
     if (st === "due") return `<span class="item-status-badge status-due">⏰ Час повторити</span>`;
     return `<span class="item-status-badge">🆕 Нове</span>`;
   }
 
-  function updateLocalItemProgress(item, exKey, isOk, revealed = false) {
+  function updateLocalItemProgress(item, exKey, isOk, revealed = false, serverState = null) {
     if (!item) return;
     const prevStatus = item.progress?.status || "new";
-    const nextStatus = isOk && !revealed ? "passed" : "failed";
+    const fallbackStatus = isOk && !revealed ? "passed" : "failed";
+    const nextStatus = serverState?.status || fallbackStatus;
+    const nextNeedsReview =
+      serverState && typeof serverState.needs_review !== "undefined"
+        ? Boolean(serverState.needs_review)
+        : nextStatus === "failed";
     item.progress = {
       ...(item.progress || {}),
       status: nextStatus,
-      needs_review: nextStatus === "failed",
+      needs_review: nextNeedsReview,
+      resolution_state: serverState?.resolution_state || item.progress?.resolution_state || "none",
     };
     const slot = document.getElementById("wb-item-status-slot");
     if (slot) slot.innerHTML = statusBadgeHtml(item.progress);
@@ -233,9 +240,11 @@ window.DuApp = window.DuApp || {};
 
   let attemptQueue = Promise.resolve();
 
-  function logAttempt(exerciseType, isCorrect, wordLemma, grammarTag, item = null, revealed = false, logError = true) {
+  function logAttempt(exerciseType, isCorrect, wordLemma, grammarTag, item = null, revealed = false, logError = true, opts = {}) {
     const run = async () => {
       try {
+        const sameScreenRetry = Boolean(opts?.sameScreenRetry);
+        const usedHint = Boolean(opts?.usedHint);
         const res = await fetch("/api/exercises/attempt", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -247,16 +256,20 @@ window.DuApp = window.DuApp || {};
             item_key: item?.item_key || "",
             revealed: Boolean(revealed),
             log_error: Boolean(logError),
+            same_screen_retry: sameScreenRetry,
+            used_hint: usedHint,
           }),
         });
-        if (!res.ok) return false;
+        if (!res.ok) return null;
+        const data = await res.json().catch(() => ({}));
+        const itemState = data?.item_state || null;
         if (item) {
-          updateLocalItemProgress(item, exerciseType, isCorrect, revealed);
+          updateLocalItemProgress(item, exerciseType, isCorrect, revealed || usedHint, itemState);
         }
         window.DuApp.refreshReviewBadge?.();
-        return true;
+        return itemState || { status: isCorrect && !revealed && !usedHint ? "passed" : usedHint ? "hinted" : "failed" };
       } catch (_) {
-        return false;
+        return null;
       }
     };
     const chained = attemptQueue.then(run, run);
@@ -691,12 +704,13 @@ window.DuApp = window.DuApp || {};
     const check = (revealOnly = false, clickedChip = null) => {
       if (solved && !revealOnly) return;
       const ok = !revealOnly && norm(inp.value) === norm(item.answer);
-      const effectiveReveal = Boolean(revealOnly) || (ok && usedHint);
-      const isCleanPass = ok && !effectiveReveal;
-      const nextStatus = isCleanPass ? "passed" : "failed";
+      const effectiveReveal = Boolean(revealOnly);
+      const hintUsedForOk = Boolean(ok && usedHint);
+      const isCleanPass = ok && !effectiveReveal && !hintUsedForOk;
+      const nextStatus = isCleanPass ? "passed" : hintUsedForOk ? "hinted" : "failed";
 
       inp.classList.toggle("wb-input-ok", isCleanPass);
-      inp.classList.toggle("wb-input-revealed", ok && usedHint || revealOnly);
+      inp.classList.toggle("wb-input-revealed", hintUsedForOk || revealOnly);
       inp.classList.toggle("wb-input-err", !ok && !revealOnly);
 
       if (clickedChip && !ok && !revealOnly) {
@@ -707,7 +721,7 @@ window.DuApp = window.DuApp || {};
           b.disabled = true;
           if (norm(b.textContent) === norm(item.answer)) {
             b.classList.remove("wb-input-err");
-            b.classList.add(effectiveReveal ? "wb-input-revealed" : "wb-input-ok");
+            b.classList.add(effectiveReveal || hintUsedForOk ? "wb-input-revealed" : "wb-input-ok");
           }
         });
       }
@@ -726,11 +740,11 @@ window.DuApp = window.DuApp || {};
         inp.value = item.answer;
         const headline = isCleanPass
           ? "✅ Правильно!"
-          : usedHint && ok
-            ? "👁 Правильно з підказкою (зараховано до повтору без підказки):"
+          : hintUsedForOk
+            ? "🟡 З підказкою — не зараховано, повторимо завтра:"
             : "👁 Еталон:";
         feedback.innerHTML = `
-          <div><strong>${headline}</strong></div>
+          <div><strong id="wb-cloze-headline">${headline}</strong></div>
           <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="audio-chip" id="wb-cloze-speak" title="Озвучити речення">🔊</button>
             <strong>${esc(fullDe)}</strong>
@@ -749,14 +763,27 @@ window.DuApp = window.DuApp || {};
       if (shouldLog) {
         const sendAttempt = async () => {
           const logErr = !errorLogged;
-          const saved = await logAttempt(modeKey, ok, item.word_lemma || item.headword, item.grammar_tag, item, effectiveReveal, logErr);
+          const saved = await logAttempt(
+            modeKey,
+            ok,
+            item.word_lemma || item.headword,
+            item.grammar_tag,
+            item,
+            effectiveReveal,
+            logErr,
+            { sameScreenRetry: !logErr && isCleanPass, usedHint: hintUsedForOk }
+          );
           if (saved) {
             errorLogged = true;
             lastLoggedStatus = nextStatus;
+            const hl = feedback.querySelector("#wb-cloze-headline");
+            if (hl && saved.resolution_state === "fixed_same_screen") {
+              hl.textContent = "✔ Виправлено! Перевіримо ще раз без підказок пізніше:";
+            }
           } else {
             appendSaveRetryBanner(feedback, sendAttempt);
           }
-          return saved;
+          return Boolean(saved);
         };
         sendAttempt();
       }
