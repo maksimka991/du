@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Literal
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -32,6 +32,7 @@ from backend.tts_service import (
 )
 from backend.pack import parse_pack
 from backend.review import Rating, get_review_queue, record_review
+from backend.today import get_today_count_payload, get_today_session
 from backend.exercise_engine import (
     WORD_MASTERY_EXERCISES,
     build_context_exercises,
@@ -44,6 +45,12 @@ from backend.exercise_engine import (
 )
 from backend.mp3_exporter import build_mp3_lesson
 from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
+from backend.word_activation import (
+    ActivationNeedsDraft,
+    activate_batch,
+    activate_word,
+    get_word_activate_draft,
+)
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
@@ -89,6 +96,8 @@ class ExerciseAttemptRequest(BaseModel):
     item_key: str = ""
     revealed: bool = False
     log_error: bool = True
+    same_screen_retry: bool = False
+    used_hint: bool = False
 
 
 class PromptBuildRequest(BaseModel):
@@ -113,6 +122,24 @@ class OnDemandTTSRequest(BaseModel):
 
 class ReviewRequest(BaseModel):
     rating: Rating
+    direction: Optional[Literal["de_to_uk", "uk_to_de"]] = None
+    allow_early: bool = False
+
+
+class DraftSentenceInput(BaseModel):
+    de: str = ""
+    uk: str = ""
+    level: str = "A2"
+
+
+class ActivateWordRequest(BaseModel):
+    sentences: Optional[List[DraftSentenceInput]] = None
+    generate_tts: bool = True
+
+
+class ActivateBatchRequest(BaseModel):
+    limit: int = Field(5, ge=1, le=10)
+    generate_tts: bool = True
 
 
 @app.on_event("startup")
@@ -183,6 +210,9 @@ def api_get_words(
                 "total_items": m["total_items"],
                 "failed_items": m["failed_items"],
                 "stage": m["stage"],
+                "mastery_stage": m.get("mastery_stage", 0),
+                "needs_refresh": bool(m.get("needs_refresh")),
+                "due_at": m.get("due_at", ""),
                 "first_fail": m["first_fail"],
             }
     return data
@@ -194,6 +224,57 @@ def api_sync_words():
     migrate_legacy_grammar_keys()
     compute_word_mastery_map(sync_db_status=True)
     return {"ok": True, "sync": sync_res}
+
+
+@app.get("/api/words/{word_id}/draft-card")
+def api_word_draft_card(word_id: int):
+    draft = get_word_activate_draft(word_id)
+    if not draft:
+        raise HTTPException(status_code=404, detail="Слово не знайдено.")
+    return draft
+
+
+@app.post("/api/words/activate-batch")
+def api_activate_word_batch(
+    background_tasks: BackgroundTasks,
+    req: Optional[ActivateBatchRequest] = None,
+):
+    payload = req or ActivateBatchRequest()
+    res = activate_batch(limit=payload.limit, generate_tts=payload.generate_tts)
+    all_sentence_ids: List[int] = []
+    for item in res.get("activated", []):
+        all_sentence_ids.extend(item.get("sentence_ids") or [])
+    if payload.generate_tts and all_sentence_ids:
+        background_tasks.add_task(generate_missing_audio_all, False, sentence_ids=all_sentence_ids)
+        res["tts_pending"] = True
+    return res
+
+
+@app.post("/api/words/{word_id}/activate")
+def api_activate_word(
+    word_id: int,
+    background_tasks: BackgroundTasks,
+    req: Optional[ActivateWordRequest] = None,
+):
+    payload = req or ActivateWordRequest()
+    sentence_inputs = (
+        [s.model_dump() for s in payload.sentences] if payload.sentences else None
+    )
+    try:
+        res = activate_word(
+            word_id,
+            sentences=sentence_inputs,
+            generate_tts=payload.generate_tts,
+        )
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except (ActivationNeedsDraft, ValueError) as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    if res.get("tts_pending") and res.get("sentence_ids"):
+        background_tasks.add_task(
+            generate_missing_audio_all, False, sentence_ids=res["sentence_ids"]
+        )
+    return res
 
 
 @app.patch("/api/words/{word_id}")
@@ -299,6 +380,8 @@ def api_record_attempt(req: ExerciseAttemptRequest):
         item_key=req.item_key,
         revealed=req.revealed,
         log_error=req.log_error,
+        same_screen_retry=req.same_screen_retry,
+        used_hint=req.used_hint,
     )
     if req.exercise_type in WORD_MASTERY_EXERCISES and req.word_lemma:
         compute_word_mastery_map(sync_db_status=True)
@@ -339,14 +422,24 @@ def api_export_mp3(
 
 
 @app.get("/api/review/queue")
-def api_review_queue():
-    return {"queue": get_review_queue()}
+def api_review_queue(direction: Optional[Literal["de_to_uk", "uk_to_de"]] = Query(None)):
+    return {"queue": get_review_queue(direction=direction)}
+
+
+@app.get("/api/today/session")
+def api_today_session(limit: int = Query(12, ge=1, le=30)):
+    return get_today_session(limit=limit)
+
+
+@app.get("/api/today/counts")
+def api_today_counts():
+    return get_today_count_payload()
 
 
 @app.post("/api/review/{card_id}")
 def api_record_review(card_id: int, req: ReviewRequest):
     try:
-        return record_review(card_id, req.rating)
+        return record_review(card_id, req.rating, direction=req.direction, allow_early=req.allow_early)
     except LookupError as error:
         raise HTTPException(status_code=404, detail=str(error)) from error
     except ValueError as error:

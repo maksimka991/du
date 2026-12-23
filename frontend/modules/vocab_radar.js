@@ -111,6 +111,39 @@ window.DuApp = window.DuApp || {};
       .replace(/"/g, "&quot;");
   }
 
+  function showVdbStatus(message, isError = false) {
+    const box = document.getElementById("vdb-action-status");
+    if (!box) return;
+    box.textContent = message;
+    box.className = isError ? "status-box error" : "status-box";
+    box.classList.remove("hidden");
+  }
+
+  function renderWordStatusCell(w) {
+    const m = w.exercise_mastery || {};
+    if (w.has_card) {
+      const stage = Number(m.mastery_stage || 0);
+      const learningLabel = stage > 0 ? `🔥 Вчу (крок ${stage} з 4)` : "🔥 Вчу";
+      const masteredLabel = m.needs_refresh ? "✅ Знаю · час повторити" : "✅ Знаю";
+      return `
+        <select class="control-select vdb-status-sel" data-wid="${w.id}" data-prev="${esc(w.status)}">
+          <option value="learning" ${w.status === "learning" ? "selected" : ""}>${learningLabel}</option>
+          <option value="mastered" ${w.status === "mastered" ? "selected" : ""}>${masteredLabel}</option>
+          <option value="auto">🔄 Авто (скинути)</option>
+        </select>`;
+    }
+    if (w.status === "mastered") {
+      return `
+        <span class="item-status-badge status-passed">✅ Знаю</span>
+        <button type="button" class="btn-secondary btn-sm vdb-restore-btn" data-wid="${w.id}" title="Повернути слово в довідник">↩ Повернути в словник</button>`;
+    }
+    return `
+      <div class="vdb-word-actions">
+        <button type="button" class="btn-primary btn-sm vdb-activate-btn" data-wid="${w.id}" data-headword="${esc(w.display_headword)}">＋ Вчити</button>
+        <button type="button" class="btn-secondary btn-sm vdb-know-btn" data-wid="${w.id}">✓ Вже знаю</button>
+      </div>`;
+  }
+
   async function loadWords() {
     const reqId = ++vdb.wordsReqId;
     const params = new URLSearchParams();
@@ -196,12 +229,7 @@ window.DuApp = window.DuApp || {};
           <button type="button" class="btn-secondary vdb-tatoeba-btn" data-wid="${w.id}" data-headword="${esc(w.display_headword)}" title="Знайти популярні стандартні фрази (≤ B1) у Tatoeba">💬 Фрази</button>
         </td>
         <td>
-          <select class="control-select vdb-status-sel" data-wid="${w.id}" data-prev="${esc(w.status)}">
-            <option value="backlog" ${w.status === "backlog" ? "selected" : ""}>⏳ У черзі</option>
-            <option value="learning" ${w.status === "learning" ? "selected" : ""}>🔥 Вчу</option>
-            <option value="mastered" ${w.status === "mastered" ? "selected" : ""}>✅ Знаю</option>
-            <option value="auto">🔄 Авто (скинути)</option>
-          </select>
+          ${renderWordStatusCell(w)}
         </td>
       </tr>`
       )
@@ -256,6 +284,51 @@ window.DuApp = window.DuApp || {};
       });
     });
 
+    wrap.querySelectorAll(".vdb-activate-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activateWordFromRow(btn);
+      });
+    });
+
+    wrap.querySelectorAll(".vdb-know-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const resp = await fetch(`/api/words/${btn.dataset.wid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "mastered" }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          showVdbStatus("✅ Слово позначено як «Вже знаю».");
+          await loadWords();
+          window.DuApp.refreshReviewBadge?.();
+        } catch (err) {
+          showVdbStatus(`❌ Не вдалося оновити статус: ${err.message}`, true);
+          btn.disabled = false;
+        }
+      });
+    });
+
+    wrap.querySelectorAll(".vdb-restore-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const resp = await fetch(`/api/words/${btn.dataset.wid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: "backlog" }),
+          });
+          if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+          showVdbStatus("📖 Слово повернено в довідник.");
+          await loadWords();
+        } catch (err) {
+          showVdbStatus(`❌ Не вдалося повернути слово: ${err.message}`, true);
+          btn.disabled = false;
+        }
+      });
+    });
+
     wrap.querySelectorAll(".vdb-tatoeba-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         openTatoebaForWord(Number(btn.dataset.wid), btn.dataset.headword || "");
@@ -282,9 +355,192 @@ window.DuApp = window.DuApp || {};
       return `<span class="item-status-badge status-passed" title="Усі доступні вправи по цьому слову виконано правильно">✅ ${m.passed_items}/${m.total_items}</span>`;
     }
     if (m.stage === "zashkvar" && m.first_fail) {
-      return `<button type="button" class="vdb-mastery-btn" data-ex-key="${esc(m.first_fail.exercise_key)}" data-item-key="${esc(m.first_fail.item_key)}" title="Клікни, щоб перездати зашквар у «${esc(m.first_fail.exercise_label)}»">🔴 ${m.failed_items} зашкв. (${m.passed_items}/${m.total_items})</button>`;
+      return `<button type="button" class="vdb-mastery-btn" data-ex-key="${esc(m.first_fail.exercise_key)}" data-item-key="${esc(m.first_fail.item_key)}" title="Клікни, щоб повторити помилку у «${esc(m.first_fail.exercise_label)}»">🔴 ${m.failed_items} помил. (${m.passed_items}/${m.total_items})</button>`;
     }
     return `<span class="vdb-form-sub" title="Пройдено вправ по цьому слову">🔥 ${m.passed_items}/${m.total_items} впр.</span>`;
+  }
+
+  async function activateWordFromRow(btn) {
+    const wordId = Number(btn.dataset.wid);
+    const headword = btn.dataset.headword || "";
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳...";
+    try {
+      const draftRes = await fetch(`/api/words/${wordId}/draft-card`, { cache: "no-store" });
+      if (!draftRes.ok) throw new Error(`HTTP ${draftRes.status}`);
+      const draft = await draftRes.json();
+      if (draft.already_active) {
+        await loadWords();
+        showVdbStatus(`ℹ️ Слово «${draft.word?.display_headword || headword}» вже має картку в навчанні.`);
+        return;
+      }
+      if (draft.auto_available) {
+        const actRes = await fetch(`/api/words/${wordId}/activate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ generate_tts: true }),
+        });
+        const actData = await actRes.json().catch(() => ({}));
+        if (!actRes.ok) throw new Error(actData.detail || `HTTP ${actRes.status}`);
+        showVdbStatus(
+          `✅ Слово «${draft.word?.display_headword || headword}» додано в навчання (${actData.sentences_count || draft.sentences.length} реч.). Шукай його у вкладці «☀️ Сьогодні».`
+        );
+        await loadWords();
+        window.DuApp.reloadCards?.();
+        window.DuApp.refreshReviewBadge?.();
+        return;
+      }
+      openActivateModal(draft);
+    } catch (err) {
+      showVdbStatus(`❌ Не вдалося активувати слово: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
+  }
+
+  function closeActivateModal() {
+    document.getElementById("vdb-activate-backdrop")?.remove();
+  }
+
+  function openActivateModal(draft) {
+    closeActivateModal();
+    const word = draft.word || {};
+    const headword = word.display_headword || word.lemma || "";
+    const rows = (draft.sentences || []).slice(0, 3);
+    while (rows.length < 3) rows.push({ de: "", uk: "", en: "", level: "A2" });
+
+    const backdrop = document.createElement("div");
+    backdrop.id = "vdb-activate-backdrop";
+    backdrop.className = "vdb-modal-backdrop";
+    backdrop.innerHTML = `
+      <div class="vdb-modal" role="dialog" aria-modal="true" aria-labelledby="vdb-modal-title">
+        <div class="vdb-modal-head">
+          <h3 id="vdb-modal-title">＋ Додати «${esc(headword)}» у навчання</h3>
+          <button type="button" class="btn-secondary btn-sm" data-vdb-modal-close>✕</button>
+        </div>
+        <p class="panel-hint">
+          ${word.translation ? `Переклад: <strong>${esc(word.translation)}</strong>. ` : ""}
+          ${draft.tatoeba_ready
+            ? "У Tatoeba бракує готових українських перекладів — перевір або впиши переклад під німецькими реченнями."
+            : "Офлайн-база Tatoeba недоступна — впиши 1–3 власні речення з перекладом (або підстав слово в AI-генератор)."}
+        </p>
+        <div class="vdb-modal-rows">
+          ${rows
+            .map(
+              (s) => `
+            <div class="vdb-modal-row">
+              <input type="text" class="control-input vdb-sent-de" value="${esc(s.de)}" placeholder="Німецьке речення" />
+              <input type="text" class="control-input vdb-sent-uk" value="${esc(s.uk || "")}" placeholder="Український переклад" />
+              ${s.en ? `<div class="vdb-form-sub">EN: ${esc(s.en)}</div>` : ""}
+              <input type="hidden" class="vdb-sent-level" value="${esc(s.level || "A2")}" />
+            </div>`
+            )
+            .join("")}
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn-primary" id="vdb-modal-save">✓ Почати вчити</button>
+          <button type="button" class="btn-secondary" id="vdb-modal-ai">🤖 Додати слово в чергу AI-генератора</button>
+          <button type="button" class="btn-secondary" data-vdb-modal-close>Скасувати</button>
+        </div>
+        <div id="vdb-modal-status" class="status-box hidden" role="status"></div>
+      </div>`;
+
+    document.body.appendChild(backdrop);
+
+    backdrop.querySelectorAll("[data-vdb-modal-close]").forEach((el) => {
+      el.addEventListener("click", closeActivateModal);
+    });
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) closeActivateModal();
+    });
+
+    const statusEl = backdrop.querySelector("#vdb-modal-status");
+    const saveBtn = backdrop.querySelector("#vdb-modal-save");
+    saveBtn.addEventListener("click", async () => {
+      const sentenceInputs = [...backdrop.querySelectorAll(".vdb-modal-row")]
+        .map((row) => ({
+          de: row.querySelector(".vdb-sent-de")?.value.trim() || "",
+          uk: row.querySelector(".vdb-sent-uk")?.value.trim() || "",
+          level: row.querySelector(".vdb-sent-level")?.value || "A2",
+        }))
+        .filter((s) => s.de && s.uk);
+
+      if (!sentenceInputs.length) {
+        statusEl.textContent = "Заповни хоча б одне німецьке речення та його український переклад.";
+        statusEl.className = "status-box error";
+        statusEl.classList.remove("hidden");
+        return;
+      }
+      saveBtn.disabled = true;
+      saveBtn.textContent = "⏳ Створюємо картку...";
+      try {
+        const res = await fetch(`/api/words/${word.id}/activate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sentences: sentenceInputs, generate_tts: true }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        closeActivateModal();
+        showVdbStatus(`✅ Слово «${headword}» додано в навчання (${data.sentences_count || sentenceInputs.length} реч.).`);
+        await loadWords();
+        window.DuApp.reloadCards?.();
+        window.DuApp.refreshReviewBadge?.();
+      } catch (err) {
+        statusEl.textContent = `❌ ${err.message}`;
+        statusEl.className = "status-box error";
+        statusEl.classList.remove("hidden");
+        saveBtn.disabled = false;
+        saveBtn.textContent = "✓ Почати вчити";
+      }
+    });
+
+    backdrop.querySelector("#vdb-modal-ai").addEventListener("click", () => {
+      const wordsEl = document.getElementById("builder-words");
+      const catEl = document.getElementById("builder-category");
+      if (wordsEl) wordsEl.value = `${headword}${word.translation ? ` — ${word.translation}` : ""}`;
+      if (catEl) catEl.value = `Слово зі словника: ${headword}`;
+      closeActivateModal();
+      window.DuApp.activateTab?.("builder");
+      showVdbStatus(`🤖 Слово «${headword}» підставлено в генератор AI-промпту.`);
+    });
+  }
+
+  async function activateBatchFive(btn) {
+    const prevText = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "⏳ Підбираємо 5 слів...";
+    try {
+      const res = await fetch("/api/words/activate-batch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ limit: 5, generate_tts: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      if (!data.activated_count) {
+        showVdbStatus(
+          data.message || "Не знайдено наступних слів із готовими парами речень Tatoeba (DE + UK).",
+          true
+        );
+      } else {
+        const names = (data.activated || [])
+          .map((w) => w.display_headword || w.lemma)
+          .filter(Boolean)
+          .join(", ");
+        showVdbStatus(`✅ Взято в навчання ${data.activated_count} сл.: ${names}.`);
+      }
+      await loadWords();
+      window.DuApp.reloadCards?.();
+      window.DuApp.refreshReviewBadge?.();
+    } catch (err) {
+      showVdbStatus(`❌ Не вдалося підібрати 5 слів: ${err.message}`, true);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
   }
 
   function switchVdbSubtab(tab) {
@@ -602,6 +858,13 @@ window.DuApp = window.DuApp || {};
       stSel.addEventListener("change", () => {
         vdb.status = stSel.value;
         loadWords();
+      });
+    }
+
+    const batchBtn = document.getElementById("btn-vdb-activate-batch");
+    if (batchBtn) {
+      batchBtn.addEventListener("click", () => {
+        activateBatchFive(batchBtn);
       });
     }
 

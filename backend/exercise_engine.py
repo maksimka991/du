@@ -64,7 +64,7 @@ EXERCISE_SHORT_LABELS = {
     "synonyms_nuance": "14 · Синоніми",
 }
 
-_STATUS_SORT_PRIORITY = {"failed": 0, "due": 1, "new": 2, "passed": 3}
+_STATUS_SORT_PRIORITY = {"failed": 0, "hinted": 1, "due": 2, "new": 3, "passed": 4}
 
 
 def _grammar_item_key(slug: str, sub_slug: str, item: dict[str, Any]) -> str:
@@ -162,14 +162,20 @@ def _build_item_progress_info(
             "item_key": item_key,
             "status": "new",
             "needs_review": False,
+            "resolution_state": "none",
             "attempts": 0,
             "streak": 0,
             "fail_count": 0,
             "next_due_at": "",
         }
+    resolution = str(row.get("resolution_state") or "none")
+    next_due = str(row.get("next_due_at") or "")
+    is_due = bool(next_due and next_due <= now_iso)
     if row.get("needs_review"):
         status = "failed"
-    elif row.get("next_due_at") and row["next_due_at"] <= now_iso:
+    elif resolution == "hint_pending" and not is_due:
+        status = "hinted"
+    elif is_due:
         status = "due"
     else:
         status = "passed"
@@ -177,10 +183,11 @@ def _build_item_progress_info(
         "item_key": item_key,
         "status": status,
         "needs_review": bool(row.get("needs_review")),
+        "resolution_state": resolution,
         "attempts": int(row.get("attempts") or 0),
         "streak": int(row.get("streak") or 0),
         "fail_count": int(row.get("fail_count") or 0),
-        "next_due_at": str(row.get("next_due_at") or ""),
+        "next_due_at": next_due,
     }
 
 # 14. Синоніми та відтінки значення (≤ B1, лексика зі словника + типові кластери)
@@ -905,12 +912,41 @@ def get_grammar_lab_detail(slug: str, smart_sort: bool = True) -> Optional[dict[
 
 def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str, Any]]:
     """
-    Рахує засвоєння кожного слова за правилом:
-    слово засвоєне (mastered), коли правильно виконано ВСІ доступні для нього вправи і немає зашкварів.
+    Рахує 4-крокове засвоєння кожного слова за review_state (mastery_stage 0..4).
+    Слово стає mastered після 4-го кроку й не втрачає статус, коли настав плановий
+    повтор (due_at <= now): mastered не скидається в learning, а лише отримує
+    needs_refresh=True («✅ Знаю · час повторити»).
     """
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     cards = get_all_cards()
     ex_bundle = build_context_exercises(smart_sort=False)
     exercises = ex_bundle["exercises"]
+
+    with closing(get_connection()) as conn:
+        card_hw = {r["id"]: r["headword"] for r in conn.execute("SELECT id, headword FROM cards").fetchall()}
+        rs_rows = conn.execute(
+            """
+            SELECT card_id, mastery_stage, due_at, interval_minutes,
+                   last_stage_advance_day, preferred_direction, recall_streak
+            FROM review_state
+            """
+        ).fetchall()
+
+    rs_by_lemma: dict[str, dict[str, Any]] = {}
+    for row in rs_rows:
+        hw = card_hw.get(row["card_id"])
+        if not hw:
+            continue
+        lemma = normalize_lemma(hw)
+        if not lemma:
+            continue
+        cur = rs_by_lemma.get(lemma)
+        row_stage = int(row["mastery_stage"] or 0)
+        cur_stage = int(cur["mastery_stage"] or 0) if cur else -1
+        if cur is None or row_stage > cur_stage or (
+            row_stage == cur_stage and str(row["due_at"] or "") < str(cur["due_at"] or "")
+        ):
+            rs_by_lemma[lemma] = dict(row)
 
     word_entries: dict[str, dict[str, Any]] = {}
     for c in cards:
@@ -958,26 +994,40 @@ def compute_word_mastery_map(sync_db_status: bool = False) -> dict[str, dict[str
         tot = entry["total_items"]
         passed = entry["passed_items"]
         failed = entry["failed_items"]
-        entry["percent"] = round((passed / tot) * 100) if tot else 0
-        if tot == 0:
-            entry["stage"] = "backlog"
-        elif failed > 0:
-            entry["stage"] = "zashkvar"
-        elif passed == tot:
-            entry["stage"] = "mastered"
-        elif passed > 0:
-            entry["stage"] = "learning"
-        else:
-            entry["stage"] = "new"
+        rs = rs_by_lemma.get(lemma)
+        stage_num = int(rs["mastery_stage"] or 0) if rs else 0
+        due_at = str(rs["due_at"] or "") if rs else ""
+        interval_minutes = int(rs["interval_minutes"] or 0) if rs else 0
+        needs_refresh = bool(stage_num >= 4 and due_at and due_at <= now_iso)
 
-        if sync_db_status and tot > 0:
-            if entry["stage"] == "mastered":
+        if tot == 0 and not rs:
+            stage_label = "backlog"
+        elif failed > 0:
+            stage_label = "zashkvar"
+        elif stage_num >= 4:
+            stage_label = "mastered"
+        elif stage_num >= 1 or passed > 0:
+            stage_label = "learning"
+        else:
+            stage_label = "new"
+
+        entry["percent"] = round((stage_num / 4) * 100) if tot else 0
+        entry["stage"] = stage_label
+        entry["mastery_stage"] = stage_num
+        entry["needs_refresh"] = needs_refresh
+        entry["due_at"] = due_at
+        entry["next_due_at"] = due_at
+        entry["interval_minutes"] = interval_minutes
+        entry["preferred_direction"] = str(rs["preferred_direction"] or "de_to_uk") if rs else "de_to_uk"
+        entry["recall_streak"] = int(rs["recall_streak"] or 0) if rs else 0
+
+        if sync_db_status and (tot > 0 or rs):
+            if stage_num >= 4 and failed == 0:
                 sync_auto_word_status(lemma, "mastered")
-            elif entry["stage"] in ("zashkvar", "learning"):
+            elif failed > 0 or 1 <= stage_num < 4:
                 sync_auto_word_status(lemma, "learning")
-            elif entry["stage"] == "new":
-                # Не переводимо випадковий backlog у learning; оновлюємо лише вже-mastered слово (напр. коли елемент став due)
-                sync_auto_word_status_if_mastered(lemma, "learning")
+            elif rs and stage_num == 0:
+                sync_auto_word_status(lemma, "learning")
 
     return word_entries
 
@@ -1048,6 +1098,9 @@ def get_progress_dashboard() -> dict[str, Any]:
     grammar_total = sum(m["total_items"] for m in labs)
     grammar_passed = sum(m["passed_items"] for m in labs)
     grammar_failed = sum(m["failed_items"] for m in labs)
+    grammar_started_modules = sum(
+        1 for m in labs if (m.get("passed_items", 0) + m.get("failed_items", 0)) > 0
+    )
 
     return {
         "review_due_count": review_due_count,
@@ -1060,4 +1113,6 @@ def get_progress_dashboard() -> dict[str, Any]:
         "grammar_total_items": grammar_total,
         "grammar_passed_items": grammar_passed,
         "grammar_failed_items": grammar_failed,
+        "grammar_started_modules_count": grammar_started_modules,
+        "grammar_total_modules": len(labs),
     }

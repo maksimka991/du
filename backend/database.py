@@ -8,6 +8,14 @@ from typing import List, Dict, Any, Optional
 
 from backend.pack import Pack
 from backend.storage import BASE_DIR, DATA_DIR, DEMO_DIR, prepare_storage
+from backend.srs import (
+    DAY_MINUTES,
+    direction_group,
+    exercise_group,
+    next_review_label,
+    step_after_success,
+    step_back_on_error,
+)
 from backend.vocab_parser import (
     clean_spoken_lemma,
     load_default_vocab_file,
@@ -257,6 +265,53 @@ def init_db() -> None:
                 auto_hw = de_s[:38] + ("…" if len(de_s) > 38 else "")
                 if hw_s == auto_hw or hw_s == de_s:
                     conn.execute("UPDATE cards SET has_focus_word = 0 WHERE id = ?", (lp["id"],))
+
+        # Міграції v0.6.0: єдиний 4-кроковий стан слова на базі review_state + resolution_state
+        rs_cols = {r["name"] for r in conn.execute("PRAGMA table_info(review_state)").fetchall()}
+        rs_just_migrated = "mastery_stage" not in rs_cols
+        if rs_just_migrated:
+            conn.execute("ALTER TABLE review_state ADD COLUMN mastery_stage INTEGER NOT NULL DEFAULT 0")
+        if "last_stage_advance_day" not in rs_cols:
+            conn.execute("ALTER TABLE review_state ADD COLUMN last_stage_advance_day TEXT NOT NULL DEFAULT ''")
+        if "preferred_direction" not in rs_cols:
+            conn.execute(
+                "ALTER TABLE review_state ADD COLUMN preferred_direction TEXT NOT NULL DEFAULT 'de_to_uk'"
+            )
+        ip_cols = {r["name"] for r in conn.execute("PRAGMA table_info(item_progress)").fetchall()}
+        if "resolution_state" not in ip_cols:
+            conn.execute(
+                "ALTER TABLE item_progress ADD COLUMN resolution_state TEXT NOT NULL DEFAULT 'none'"
+            )
+            conn.execute(
+                "UPDATE item_progress SET resolution_state = 'error_pending' WHERE needs_review = 1"
+            )
+        if rs_just_migrated:
+            for r in conn.execute("SELECT card_id, recall_streak FROM review_state").fetchall():
+                crow = conn.execute("SELECT headword FROM cards WHERE id = ?", (r["card_id"],)).fetchone()
+                if not crow:
+                    continue
+                lemma = normalize_lemma(crow["headword"])
+                wrow = conn.execute(
+                    "SELECT status, status_manual FROM words WHERE lemma = ?", (lemma,)
+                ).fetchone()
+                has_error = (
+                    conn.execute(
+                        "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
+                        (lemma,),
+                    ).fetchone()
+                    is not None
+                )
+                if has_error:
+                    stage = 1
+                elif wrow and wrow["status"] == "mastered" and not wrow["status_manual"]:
+                    stage = 4
+                else:
+                    stage = min(4, max(1, int(r["recall_streak"] or 0) + 1))
+                conn.execute(
+                    "UPDATE review_state SET mastery_stage = ? WHERE card_id = ?",
+                    (stage, r["card_id"]),
+                )
+
         for slug, title, subtitle, icon, order in GRAMMAR_MODULES_SEED:
             conn.execute(
                 """
@@ -908,6 +963,10 @@ def get_dictionary_words(
             for r in conn.execute("SELECT source_list, COUNT(*) AS cnt FROM words GROUP BY source_list").fetchall()
         }
         total = conn.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+        card_lemmas = {
+            normalize_lemma(r["headword"])
+            for r in conn.execute("SELECT headword FROM cards WHERE has_focus_word = 1").fetchall()
+        }
 
     words_list = []
     for r in rows:
@@ -916,6 +975,7 @@ def get_dictionary_words(
         d["modules"] = d.pop("modules_csv").split(",") if d.get("modules_csv") else []
         d.pop("modules_csv", None)
         d.pop("popup_json", None)
+        d["has_card"] = d.get("lemma") in card_lemmas
         words_list.append(d)
 
     return {
@@ -1110,16 +1170,23 @@ def record_exercise_attempt(
     item_key: str = "",
     revealed: bool = False,
     log_error: bool = True,
+    same_screen_retry: bool = False,
+    used_hint: bool = False,
 ) -> Dict[str, Any]:
     init_db()
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat(timespec="seconds")
-    effective_ok = bool(is_correct) and not bool(revealed)
+    today = now_dt.date().isoformat()
+    used_hint = bool(used_hint)
+    effective_ok = bool(is_correct) and not bool(revealed) and not used_hint
+    same_screen = bool(same_screen_retry) or (
+        not log_error and bool(is_correct) and not revealed and not used_hint
+    )
     norm_lemma = normalize_lemma(word_lemma) if word_lemma else ""
 
     item_state: Dict[str, Any] = {}
     with closing(get_connection()) as conn, conn:
-        if log_error:
+        if log_error and not used_hint and not same_screen:
             conn.execute(
                 """
                 INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
@@ -1130,31 +1197,58 @@ def record_exercise_attempt(
 
         if item_key:
             prev = conn.execute(
-                "SELECT attempts, correct_count, fail_count, streak FROM item_progress WHERE item_key = ?",
+                "SELECT attempts, correct_count, fail_count, streak, needs_review, resolution_state FROM item_progress WHERE item_key = ?",
                 (item_key,),
             ).fetchone()
-            attempts = (prev["attempts"] if prev else 0) + 1
-            correct_count = (prev["correct_count"] if prev else 0) + (1 if effective_ok else 0)
-            fail_count = (prev["fail_count"] if prev else 0) + (0 if effective_ok else 1)
+            prev_attempts = prev["attempts"] if prev else 0
+            prev_correct = prev["correct_count"] if prev else 0
+            prev_fail = prev["fail_count"] if prev else 0
+            prev_streak = prev["streak"] if prev else 0
+            prev_needs = bool(prev["needs_review"]) if prev else False
+            attempts = prev_attempts + 1
 
-            if effective_ok:
-                streak = (prev["streak"] if prev else 0) + 1
+            if used_hint:
+                correct_count = prev_correct
+                fail_count = prev_fail
+                streak = 0
+                needs_review = 1 if prev_needs else 0
+                resolution_state = "hint_pending"
+                next_due_iso = (now_dt + timedelta(days=1)).isoformat(timespec="seconds")
+                status = "hinted"
+            elif effective_ok and same_screen:
+                correct_count = prev_correct + 1
+                fail_count = prev_fail
+                streak = prev_streak
+                needs_review = 1
+                resolution_state = "fixed_same_screen"
+                next_due_iso = now_iso
+                status = "failed"
+            elif effective_ok:
+                correct_count = prev_correct + 1
+                fail_count = prev_fail
+                streak = prev_streak + 1
                 needs_review = 0
+                resolution_state = "none"
                 days = 3 if streak == 1 else (14 if streak == 2 else 45)
                 next_due_iso = (now_dt + timedelta(days=days)).isoformat(timespec="seconds")
+                status = "passed"
             else:
+                correct_count = prev_correct
+                fail_count = prev_fail + 1
                 streak = 0
                 needs_review = 1
+                resolution_state = "error_pending"
                 next_due_iso = now_iso
+                status = "failed"
 
             conn.execute(
                 """
                 INSERT INTO item_progress (
                     item_key, exercise_type, module_slug, word_lemma, grammar_tag,
                     attempts, correct_count, fail_count, streak, needs_review,
-                    last_seen_at, next_due_at
+                    last_seen_at, next_due_at, resolution_state
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(item_key) DO UPDATE SET
                     exercise_type = excluded.exercise_type,
                     module_slug = CASE WHEN excluded.module_slug != '' THEN excluded.module_slug ELSE item_progress.module_slug END,
@@ -1166,7 +1260,8 @@ def record_exercise_attempt(
                     streak = excluded.streak,
                     needs_review = excluded.needs_review,
                     last_seen_at = excluded.last_seen_at,
-                    next_due_at = excluded.next_due_at
+                    next_due_at = excluded.next_due_at,
+                    resolution_state = excluded.resolution_state
                 """,
                 (
                     item_key,
@@ -1181,39 +1276,138 @@ def record_exercise_attempt(
                     needs_review,
                     now_iso,
                     next_due_iso,
+                    resolution_state,
                 ),
             )
             item_state = {
                 "item_key": item_key,
-                "status": "passed" if effective_ok else "failed",
+                "status": status,
                 "needs_review": needs_review,
+                "resolution_state": resolution_state,
                 "streak": streak,
                 "attempts": attempts,
                 "next_due_at": next_due_iso,
             }
 
-        # Якщо по слову стався зашквар, скидаємо SRS-серію і обмежуємо інтервал (макс. 1 день),
-        # щоб наступне «Згадав» не подвоювало старий довгий інтервал
-        if not effective_ok and norm_lemma:
-            tomorrow_iso = (now_dt + timedelta(days=1)).isoformat()
-            card_rows = conn.execute("SELECT id, headword FROM cards").fetchall()
-            for crow in card_rows:
-                if normalize_lemma(crow["headword"]) == norm_lemma:
-                    conn.execute(
-                        """
-                        UPDATE review_state
-                        SET due_at = CASE WHEN due_at > ? THEN ? ELSE due_at END,
-                            recall_streak = 0,
-                            interval_minutes = CASE WHEN interval_minutes > 1440 THEN 1440 ELSE interval_minutes END
-                        WHERE card_id = ?
-                        """,
-                        (tomorrow_iso, tomorrow_iso, crow["id"]),
-                    )
+        if norm_lemma:
+            has_active_error = (
+                conn.execute(
+                    "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
+                    (norm_lemma,),
+                ).fetchone()
+                is not None
+            )
+            card_rows = [
+                crow
+                for crow in conn.execute("SELECT id, headword FROM cards").fetchall()
+                if normalize_lemma(crow["headword"]) == norm_lemma
+            ]
+            if card_rows:
+                if used_hint:
+                    # Підказка не карає слово і не змінює розклад пам'яті
+                    pass
+                elif not effective_ok:
+                    tomorrow_iso = (now_dt + timedelta(days=1)).isoformat()
+                    for crow in card_rows:
+                        prev_rs = conn.execute(
+                            "SELECT * FROM review_state WHERE card_id = ?", (crow["id"],)
+                        ).fetchone()
+                        cur_stage = int(prev_rs["mastery_stage"] or 0) if prev_rs else 0
+                        new_stage = step_back_on_error(cur_stage)
+                        if prev_rs:
+                            conn.execute(
+                                """
+                                UPDATE review_state
+                                SET due_at = CASE WHEN due_at > ? THEN ? ELSE due_at END,
+                                    recall_streak = 0,
+                                    interval_minutes = CASE WHEN interval_minutes > ? THEN ? ELSE interval_minutes END,
+                                    mastery_stage = ?
+                                WHERE card_id = ?
+                                """,
+                                (
+                                    tomorrow_iso,
+                                    tomorrow_iso,
+                                    DAY_MINUTES,
+                                    DAY_MINUTES,
+                                    new_stage,
+                                    crow["id"],
+                                ),
+                            )
+                        else:
+                            conn.execute(
+                                """
+                                INSERT INTO review_state (
+                                    card_id, due_at, interval_minutes, recall_streak,
+                                    mastery_stage, last_stage_advance_day, preferred_direction
+                                ) VALUES (?, ?, ?, 0, ?, '', 'de_to_uk')
+                                """,
+                                (crow["id"], tomorrow_iso, DAY_MINUTES, new_stage),
+                            )
                     conn.execute(
                         "UPDATE words SET status = 'learning' WHERE lemma = ? AND status_manual = 0 AND status = 'mastered'",
                         (norm_lemma,),
                     )
-                    break
+                elif not same_screen:
+                    act_group = exercise_group(exercise_type)
+                    for crow in card_rows:
+                        prev_rs = conn.execute(
+                            "SELECT * FROM review_state WHERE card_id = ?", (crow["id"],)
+                        ).fetchone()
+                        cur_stage = int(prev_rs["mastery_stage"] or 0) if prev_rs else 0
+                        cur_interval = int(prev_rs["interval_minutes"] or 0) if prev_rs else 0
+                        cur_streak = int(prev_rs["recall_streak"] or 0) if prev_rs else 0
+                        last_day = str(prev_rs["last_stage_advance_day"] or "") if prev_rs else ""
+                        new_stage, new_interval, advanced, new_day = step_after_success(
+                            cur_stage,
+                            cur_interval,
+                            last_day,
+                            act_group,
+                            today,
+                            has_active_error=has_active_error,
+                        )
+                        due_iso = (now_dt + timedelta(minutes=new_interval)).isoformat(timespec="seconds")
+                        pref_dir = "uk_to_de" if new_stage >= 3 else "de_to_uk"
+                        conn.execute(
+                            """
+                            INSERT INTO review_state (
+                                card_id, due_at, interval_minutes, recall_streak,
+                                mastery_stage, last_stage_advance_day, preferred_direction
+                            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                            ON CONFLICT(card_id) DO UPDATE SET
+                                due_at = excluded.due_at,
+                                interval_minutes = excluded.interval_minutes,
+                                recall_streak = excluded.recall_streak,
+                                mastery_stage = excluded.mastery_stage,
+                                last_stage_advance_day = excluded.last_stage_advance_day,
+                                preferred_direction = excluded.preferred_direction
+                            """,
+                            (
+                                crow["id"],
+                                due_iso,
+                                new_interval,
+                                cur_streak + 1,
+                                new_stage,
+                                new_day,
+                                pref_dir,
+                            ),
+                        )
+                        item_state.update(
+                            {
+                                "word_mastery_stage": new_stage,
+                                "word_next_due_at": due_iso,
+                                "next_review_label": next_review_label(new_interval),
+                            }
+                        )
+                        if new_stage >= 4:
+                            conn.execute(
+                                "UPDATE words SET status = 'mastered' WHERE lemma = ? AND status_manual = 0 AND status != 'backlog'",
+                                (norm_lemma,),
+                            )
+                        elif new_stage >= 1:
+                            conn.execute(
+                                "UPDATE words SET status = 'learning' WHERE lemma = ? AND status_manual = 0 AND status != 'backlog'",
+                                (norm_lemma,),
+                            )
 
     return item_state
 

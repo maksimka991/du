@@ -133,6 +133,77 @@ class TatoebaServiceTests(unittest.TestCase):
                 self.assertEqual(search_resp.status_code, 200)
                 self.assertEqual(search_resp.json()["results"][0]["de"], "Wo ist mein Schlüssel?")
 
+    def test_search_terms_cleanup_placeholders_and_reflexive_shortcut(self):
+        self.assertEqual(
+            tatoeba_service._extract_search_terms("s. ängstigen"),
+            (["ängstigen"], None),
+        )
+        self.assertEqual(
+            tatoeba_service._extract_search_terms("jemanden zum Wahnsinn bringen"),
+            (["zum Wahnsinn bringen"], None),
+        )
+        self.assertEqual(
+            tatoeba_service._extract_search_terms("etwas zum Wahnsinn bringen"),
+            (["zum Wahnsinn bringen"], None),
+        )
+
+    def test_phrase_placeholder_and_stale_b2_runtime_reevaluation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deu = root / "deu.tsv"
+            ukr = root / "ukr.tsv"
+            links = root / "links.csv"
+            db_path = root / "tatoeba.db"
+
+            deu.write_text(
+                "\n".join(
+                    [
+                        "1\tdeu\tEr will mich zum Wahnsinn bringen.",
+                        "2\tdeu\tAllerdings habe ich kein Geld.",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            ukr.write_text(
+                "\n".join(
+                    [
+                        "11\tukr\tВін хоче довести мене до божевілля.",
+                        "12\tukr\tЩоправда, у мене немає грошей.",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            links.write_text("1\t11\n2\t12\n", encoding="utf-8")
+
+            tatoeba_service.build_tatoeba_index_from_files(
+                deu_path=deu,
+                ukr_path=ukr,
+                links_path=links,
+                db_path=db_path,
+                min_popularity=1,
+            )
+
+            # Імітуємо застарілий level_est='B2+' для «allerdings» у read-only базі.
+            import sqlite3
+
+            conn = sqlite3.connect(db_path)
+            conn.execute("UPDATE deu_sentences SET level_est = 'B2+' WHERE text LIKE 'Allerdings%'")
+            conn.commit()
+            conn.close()
+
+            res_phrase = tatoeba_service.search_tatoeba(
+                "jemanden zum Wahnsinn bringen", max_level="B1", db_path=db_path
+            )
+            self.assertEqual(len(res_phrase["results"]), 1)
+            self.assertEqual(res_phrase["results"][0]["de"], "Er will mich zum Wahnsinn bringen.")
+
+            res_allerdings = tatoeba_service.search_tatoeba("allerdings", max_level="B1", db_path=db_path)
+            self.assertEqual(len(res_allerdings["results"]), 1)
+            self.assertEqual(res_allerdings["results"][0]["level"], "A1")
+            self.assertEqual(res_allerdings["results"][0]["de"], "Allerdings habe ich kein Geld.")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,6 +9,69 @@
 
 ---
 
+## 0. Актуальний стан `v0.6.0` — швидкий старт для нового чату
+
+> **Станом на кінець сесії:** Фази 1–4 реалізовано, post-review фікси внесено, `40/40` тестів OK, `node --check` на всіх JS OK, жива перевірка в браузері пройдена. Локальний коміт зроблено, **не запушено** (чекає перевірки користувача).
+
+### Що працює зараз
+- **Пам'ять слова (`backend/srs.py`, `backend/database.py`, `backend/review.py`):**
+  - `review_state`: `mastery_stage` 0..4, `last_stage_advance_day`, `preferred_direction`; `item_progress`: `resolution_state` (`none` / `error_pending` / `fixed_same_screen` / `hint_pending`).
+  - 4 кроки засвоєння по різних календарних днях: `0 → 1 → 2 → 3 → 4` (не більше +1 кроку за день).
+  - `good`: 1 → 3 → 7 → 14 → 30 → 60 днів; `hard`: 1 день (3 дні на mastered), не скидає серію/крок; `again`: +10 хв, крок −1 (не нижче 0/1), картка йде в хвіст сесії.
+  - Помилка вправ `is_correct=False` → `needs_review=1`, `resolution_state=error_pending`, due now; `same_screen_retry=True` / `log_error=False` → `fixed_same_screen` (борг лишається до наступного чистого проходу); `used_hint=True` → `hint_pending`, без штрафу та без запису в `error_log`.
+  - `compute_word_mastery_map()` рахує `mastery_stage`, `needs_refresh` (mastered + due_at <= now, без скидання в learning), `percent = stage/4`.
+- **Словник і Tatoeba (`backend/tatoeba_service.py`, `backend/word_activation.py`):**
+  - Очищення пошукових термінів: `s.`, `sich`, `jemanden/jemandem/jemand/etwas/jdn/jdm/etw`.
+  - Runtime-переоцінка застарілих `level_est='B2+'` у read-only `tatoeba.db`; fallback для фраз за найдовшим значущим словом.
+  - `GET /api/words/{id}/draft-card`, `POST /api/words/{id}/activate`, `POST /api/words/activate-batch`; `activate_word(..., sync_vocab=True)`, batch сканує всі backlog-кандидати (або `max_scan`), синхронізує словник один раз.
+  - `_find_existing_card()` шукає серед усіх карток (не лише `has_focus_word=1`), тому активація не створює дублів.
+- **Сесія «☀️ Сьогодні» (`backend/today.py`, `frontend/app.js`):**
+  - `GET /api/today/session?limit=6|10|15`, `GET /api/today/counts` (з `forecast`).
+  - Склад: активні помилки/підказки → слова за розкладом (тип кроку за `mastery_stage`: 0 — картка DE→UA/аудіо; 1 — Cloze (`cloze_grammar`/`cloze_audio`/`cloze_collocation`/`minimal_pairs`); 2 — Конструктор (`order_full`/`order_clause`/`vanishing`/`context_remix`); 3–4 — активна картка UA→DE) → 1–2 прострочені/нові теми Граматики → залишок слотів словами.
+  - **Fallback:** якщо для слова на кроці 1/2 немає жодної вправи потрібної групи, використовується активна картка UA→DE з чесним підписом «Крок 1 → 2 · Активна картка» / «Крок 2 → 3 · Активна картка» (напрямок `uk_to_de` = група 4, тож крок справді просувається).
+  - Хвіст: `again` / помилка / `used_hint` додають копію кроку в кінець черги («🔁 Повтор у кінці заняття»); для карток хвіст оцінюється з `allow_early: true`; на хвості є кнопка «⏭ Відкласти на завтра».
+  - Фінальний екран: підсумок, прогноз (`завтра / через 2 дні / цього тижня / 7 днів`), кнопки `➕ Потренуватися ще (+5)` (скидає статистику нової порції), `🎧 Увімкнути фоновий подкаст`, `🔄 Нова порція`.
+  - Перемикання вкладок зберігає активну сесію; якщо користувач пішов під час збереження оцінки (`today.saving`), при поверненні сесія перезавантажується (`reloadOnReturn`), щоб уникнути подвійного SRS-запису.
+- **Інтерфейс (`frontend/index.html`, `frontend/app.js`, `frontend/styles.css`, `frontend/modules/*`):**
+  - Вкладки: `☀️ Сьогодні` (перша, активна) / `📇 Картки` / `🏋️ Вправи (14)` / `📚 Граматика (10 тем)` / `📖 Словник & Історія` / `➕ AI & MP3`.
+  - У Граматиці: `Опрацьовано тем: X з 10` у шапці та KPI дашборда; у Словнику — `📊 Історія помилок за весь час` з поясненням; у Комбайні — `🧠 Спочатку помилки`; старі підписи «Зашквар / Освіжити / Засвоєно» прибрано з UI.
+  - Версія статики в `index.html`: `?v=27`; у `frontend/app.js` раннер «Сьогодні» підтримує `cloze_audio`, `cloze_collocation`, `order_full`, `order_clause`.
+- **Документація:** `README.md` і цей файл оновлені; повний план 5 фаз — `docs/UX_LEARNING_LOGIC_PLAN.md`.
+
+### Ключові файли
+| Файл | Роль |
+| --- | --- |
+| `backend/srs.py` | єдиний 4-кроковий розклад, групи вправ, `interval_label`, `step_after_success`, `step_back_on_error` |
+| `backend/today.py` | формування сесії «Сьогодні», counts, forecast, fallback кроків 1/2 |
+| `backend/review.py` | `get_review_queue(direction, now)`, `record_review(..., direction, allow_early)` |
+| `backend/database.py` | міграції `mastery_stage` / `resolution_state`, `record_exercise_attempt`, `get_dictionary_words` (`has_card`), `sync_master_vocabulary` |
+| `backend/exercise_engine.py` | `compute_word_mastery_map`, `get_progress_dashboard` (`grammar_started_modules_count`), `_build_item_progress_info` |
+| `backend/word_activation.py` | 3-режимна активація слова, batch, ідемпотентність |
+| `backend/tatoeba_service.py` | очищення термінів, stale B2+ runtime-переоцінка, fallback фраз |
+| `backend/app.py` | ендпоінти Фаз 1–3, `ReviewRequest.direction/allow_early`, `ExerciseAttemptRequest.same_screen_retry/used_hint` |
+| `frontend/app.js` | раннер «☀️ Сьогодні», дашборд, вкладки, аудіо-док, `window.DuApp` |
+| `frontend/modules/vocab_radar.js` | словник, `＋ Вчити` / `✓ Вже знаю` / batch, модалка чернетки, історія помилок |
+| `frontend/modules/grammar_labs.js`, `exercises_workbench.js` | дружні статуси, `Опрацьовано тем: X з 10` |
+| `tests/test_today.py`, `tests/test_word_activation.py`, `tests/test_progress.py`, `tests/test_review.py`, `tests/test_tatoeba.py` | контракти Фаз 1–4 |
+
+### Команди перевірки (Windows PowerShell 5.1)
+```powershell
+$env:PYTHONIOENCODING='utf-8'
+python -m unittest discover -s tests -q
+Get-ChildItem frontend -Recurse -Filter *.js | ForEach-Object { node --check $_.FullName }
+```
+Поточний результат: **40 тестів OK**, `node --check` OK, жива перевірка в браузері (картки, Cloze, Конструктор, `UA→DE`, підказка, помилка, хвіст, фініш, `+5`, перемикання вкладок) — OK; єдина помилка консолі — відсутній `favicon.ico` (не впливає).
+
+### Відомі обмеження / наступні кроки
+- **Фаза 5 / Етап 4Б (згортання до 4 вкладок) — НЕ робити**, доки користувач не завершить тест-драйв Комбайна й не передасть `📋 Мій вердикт`.
+- У «☀️ Сьогодні» для `kind === "link"` (старі формати, які не знайшлися в індексах) та для вправ без спеціального віджета використовується generic self-report («Я відповів правильно / Помилка»); за потреби можна додати віджети для інших типів.
+- `actionable_today_count` за поточним контрактом тесту може рахувати слово і як активну помилку, і як `due_word` (у сесії воно дедуплікується); якщо це заважатиме UX бейджа — узгодити окремо.
+- Немає автоматизованих frontend/E2E-тестів (лише `node --check` + ручна перевірка в браузері).
+- Після зміни frontend-статики за потреби піднімати `?v=` у `frontend/index.html`.
+- Робочу БД `.du-data/du_learning.db` не комітити; для живих перевірок використовувати копію через `DU_DATA_DIR` (див. `backend/storage.py`).
+
+---
+
 ## 1. Залізні правила користувача (НЕ ПОРУШУВАТИ)
 
 1. **Мова спілкування та інтерфейсу:** українська.
@@ -25,7 +88,9 @@
 
 ---
 
-## 2. Що вже реалізовано і працює (26/26 тестів + `node --check` зелені)
+## 2. Історичний журнал реалізації `v0.4.0–v0.5.2` (на той момент `26/26` тестів)
+
+> Нижче збережено історичні нотатки попередніх версій (деякі старі назви вкладок/термінів уже замінені у `v0.6.0` — актуальний стан дивись у розділі 0 та З).
 
 ### А. Чиста база слів (`688` записів, жодного сміття й скопійованих речень)
 Усі файли лежать у `data/` і автоматично синхронізуються в таблицю `words` (із видаленням застарілого сміття при старті або `POST /api/words/sync`):
@@ -90,7 +155,8 @@
 - **Фаза 2 — словник і Tatoeba:** очищення `s.` / `jemanden` / `etwas` у `tatoeba_service.py`, `backend/word_activation.py`, ендпоінти `draft-card` / `activate` / `activate-batch`, UI `＋ Вчити` / `✓ Вже знаю` / `📅 Взяти 5 нових слів`.
 - **Фаза 3 — «☀️ Сьогодні»:** `backend/today.py` (`/api/today/session?limit=`, `/api/today/counts`), єдина черга кроків (картки, Cloze, Конструктор, Граматика, хвіст, прогноз), раннер у `frontend/app.js`.
 - **Фаза 4 — розвантаження UI (Етап 4А):** вкладки `☀️ Сьогодні / Картки / Вправи (14) / Граматика (10 тем) / Словник & Історія / AI & MP3`, `Опрацьовано тем: X з 10`, `📊 Історія помилок за весь час` з поясненням, дружні підписи без «Зашквар / Освіжити / Засвоєно», `?v=27`. Комбайн (14 вправ) і 10 граматичних тем збережено.
-- **Автотести:** `python -m unittest discover -s tests -q` — 36 тестів OK, `node --check` на всіх JS — OK.
+- **Post-review фікси:** відновлено українські коментарі в `backend/exercise_engine.py`; у `today.py` додано fallback для кроків 1/2 (інші вправи групи або активна картка UA→DE); `frontend/app.js` — захист від подвійного збереження при перемиканні вкладки (`reloadOnReturn`), скидання статистики після `+5`, коректний `_advanced` для хвоста, підтримка `cloze_audio`/`cloze_collocation`/`order_clause`, оновлені підписи прогресу; `word_activation.py` — пошук дублів серед усіх карток, batch сканує всі backlog-кандидати й синхронізує словник один раз.
+- **Автотести:** `python -m unittest discover -s tests -q` — **40 тестів OK**, `node --check` на всіх JS — OK.
 
 ---
 

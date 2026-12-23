@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
-  <link rel="stylesheet" href="/static/styles.css?v=26" />
+  <link rel="stylesheet" href="/static/styles.css?v=27" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -19,7 +19,7 @@
       </div>
 
       <!-- Перемикач 3 варіантів інтерфейсу карток (видимий лише на вкладці Картки) -->
-      <div class="ui-switcher" id="ui-switcher" role="group" aria-label="Вибір дизайну інтерфейсу">
+      <div class="ui-switcher hidden" id="ui-switcher" role="group" aria-label="Вибір дизайну інтерфейсу">
         <span class="ui-switcher-label">Вигляд:</span>
         <button class="ui-switch-btn" data-theme="v1" title="Двоколонкова сітка карток">
           1 · Сітка
@@ -33,20 +33,20 @@
       </div>
 
       <nav class="main-tabs" role="tablist">
-        <button class="tab-btn active" data-tab="all" id="tab-all">
+        <button class="tab-btn active tab-btn-highlight" data-tab="review" id="tab-review">
+          ☀️ Сьогодні <span class="tab-count hidden" id="count-review">0</span>
+        </button>
+        <button class="tab-btn" data-tab="all" id="tab-all">
           📇 Картки <span class="tab-count" id="count-all">0</span>
         </button>
         <button class="tab-btn tab-btn-highlight" data-tab="workbench" id="tab-workbench">
           🏋️ Вправи (14)
         </button>
         <button class="tab-btn tab-btn-highlight" data-tab="grammar_labs" id="tab-grammar-labs">
-          📚 Граматика (10×5)
+          📚 Граматика (10 тем)
         </button>
         <button class="tab-btn" data-tab="vocab_db" id="tab-vocab-db">
-          📖 База слів &amp; Радар
-        </button>
-        <button class="tab-btn" data-tab="review" id="tab-review">
-          🔁 Повторити сьогодні <span class="tab-count hidden" id="count-review">0</span>
+          📖 Словник &amp; Історія
         </button>
         <button class="tab-btn tab-btn-accent" data-tab="builder" id="tab-builder">
           ➕ AI &amp; MP3
@@ -56,7 +56,7 @@
   </header>
 
   <!-- Панель фільтрів і налаштувань відображення карток -->
-  <section class="controls-bar" id="study-controls">
+  <section class="controls-bar hidden" id="study-controls">
     <div class="controls-inner">
       <div class="filter-group">
         <label for="pack-type-select" class="control-label">Тип:</label>
@@ -105,7 +105,7 @@
   <!-- Основний контент -->
   <main class="main-container">
     <!-- 1. ПЕРЕГЛЯД КАРТОК РЕЧЕНЬ -->
-    <div id="study-view" class="study-layout">
+    <div id="study-view" class="study-layout hidden">
       <aside id="focus-sidebar" class="focus-sidebar">
         <div class="focus-sidebar-header">
           <span class="sidebar-title">Слова в наборі</span>
@@ -137,9 +137,9 @@
           <select id="wb-category-filter" class="control-select">
             <option value="all">Усі картки бази</option>
           </select>
-          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився (зашквари), потім нові, потім уже пройдені">
+          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився, потім нові, потім уже пройдені">
             <input type="checkbox" id="wb-smart-check" checked />
-            <span>🧠 Спочатку зашквари</span>
+            <span>🧠 Спочатку помилки</span>
           </label>
           <label class="toggle-pill wb-ladder-toggle" title="У режимі Драбинки тренажер проводить одне слово послідовно через просте → середнє → складніше речення">
             <input type="checkbox" id="wb-ladder-check" />
@@ -163,13 +163,13 @@
     <section id="grammar-labs-view" class="workbench-section hidden">
       <div class="wb-header-bar">
         <div>
-          <h2>📚 Окремі граматичні розділи (10 тем × 5 вправ)</h2>
+          <h2>📚 Граматика (10 тем) <span id="gl-topics-progress" class="panel-step-badge"></span></h2>
           <p class="panel-hint">Спеціалізовані тренажери на кожну болючу тему німецької граматики, побудовані на лексиці з твого словника.</p>
         </div>
         <div class="wb-global-controls">
-          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився (зашквари), потім нові, потім пройдені">
+          <label class="toggle-pill" title="Спочатку показуються завдання, де ти помилився, потім нові, потім пройдені">
             <input type="checkbox" id="gl-smart-check" checked />
-            <span>🧠 Спочатку зашквари</span>
+            <span>🧠 Спочатку помилки</span>
           </label>
           <label class="toggle-pill" title="Якщо увімкнено, правильна відповідь озвучуватиметься автоматично">
             <input type="checkbox" id="gl-autospeak-check" />
@@ -204,7 +204,7 @@
         <button class="subtab-pill active" data-vdb-tab="dict">📖 Головний словник (<span id="vdb-total-count">0</span>)</button>
         <button class="subtab-pill" data-vdb-tab="tatoeba">💬 База фраз (Tatoeba ≤ B1)</button>
         <button class="subtab-pill" data-vdb-tab="live">⚡ Додати «Фразу з життя»</button>
-        <button class="subtab-pill" data-vdb-tab="radar">🎯 Радар особистих граблів</button>
+        <button class="subtab-pill" data-vdb-tab="radar">📊 Історія помилок за весь час</button>
       </div>
 
       <!-- Підвкладка 4.1: Чисті словники та частини мови -->
@@ -231,15 +231,17 @@
             <button class="subtab-pill" data-pos="phrase">Сталі вирази</button>
           </div>
           <div class="vdb-filters-right">
+            <button type="button" class="btn-primary btn-sm" id="btn-vdb-activate-batch" title="Автоматично підібрати 5 наступних слів словника з готовими реченнями Tatoeba (DE + UK)">📅 Взяти 5 нових слів</button>
             <select id="vdb-status-filter" class="control-select">
               <option value="all">Усі статуси</option>
               <option value="learning">🔥 Вчу зараз (є речення)</option>
-              <option value="backlog">⏳ У черзі</option>
-              <option value="mastered">✅ Вивчено</option>
+              <option value="backlog">📖 У словнику</option>
+              <option value="mastered">✅ Знаю</option>
             </select>
             <input type="search" id="vdb-search" class="control-input" placeholder="Пошук по слову або перекладу..." />
           </div>
         </div>
+        <div id="vdb-action-status" class="status-box hidden" role="status"></div>
         <div id="vdb-table-wrap" class="vdb-table-wrap"></div>
       </div>
 
@@ -297,47 +299,44 @@
         <div id="live-phrase-status" class="status-box hidden"></div>
       </div>
 
-      <!-- Підвкладка 4.3: Радар особистих граблів -->
+      <!-- Підвкладка 4.3: Історія помилок за весь час -->
       <div id="vdb-panel-radar" class="builder-panel hidden">
-        <div class="panel-step-badge">Аналітика помилок під час проходження вправ</div>
-        <h3>🎯 Радар моїх граблів</h3>
+        <div class="panel-step-badge">Архівна статистика найчастіших помилок для вибору граматичних тем</div>
+        <h3>📊 Історія помилок за весь час</h3>
+        <p class="panel-hint">Це архівна статистика твоїх найчастіших помилок для вибору граматичних тем. Усі поточні завдання на повтор уже зібрані у вкладці <strong>«☀️ Сьогодні»</strong>.</p>
         <div id="radar-content"></div>
       </div>
     </section>
 
-    <!-- 5. ІНТЕРВАЛЬНЕ ПОВТОРЕННЯ + ДАШБОРД ПРОГРЕСУ ТА ЗАШКВАРІВ -->
-    <section id="review-view" class="workbench-section hidden" aria-labelledby="review-title">
-      <div id="review-dashboard" class="builder-panel progress-dash-card"></div>
-
-      <div class="builder-panel review-panel">
+    <!-- 5. ЄДИНА ДЕННА СЕСІЯ «☀️ СЬОГОДНІ» + ПРОГРЕС -->
+    <section id="review-view" class="workbench-section" aria-labelledby="today-title">
+      <div class="builder-panel review-panel today-panel">
         <div class="wb-header-bar">
-          <h2 id="review-title" tabindex="-1">🔁 Повторити сьогодні</h2>
-          <span id="review-level-indicator" class="panel-step-badge"></span>
-        </div>
-        <div class="review-controls">
-          <label for="review-mode">Режим</label>
-          <select id="review-mode" class="control-select">
-            <option value="text">Текст</option>
-            <option value="audio">Аудіо</option>
-          </select>
-        </div>
-        <p id="review-status" role="status"></p>
-        <button id="review-refresh" class="btn-secondary hidden">Оновити чергу</button>
-        <div id="review-exercise" class="hidden">
-          <p id="review-prompt" class="sentence-de" lang="de"></p>
-          <div id="review-listen" class="review-controls hidden">
-            <button class="btn-secondary" id="review-audio">🔊 Слухати німецькою</button>
-            <button class="btn-secondary" id="review-audio-slow">🐢 Повільніше</button>
+          <div>
+            <h2 id="today-title" tabindex="-1">☀️ Сьогодні</h2>
+            <p class="panel-hint" id="today-portions-hint"></p>
           </div>
-          <button class="btn-primary" id="review-reveal">Показати відповідь</button>
-          <div id="review-answer"></div>
-          <div id="review-ratings" class="review-controls hidden" role="group" aria-label="Оцінка відповіді">
-            <button class="btn-secondary" data-rating="again">Не згадав</button>
-            <button class="btn-secondary" data-rating="hard">Важко</button>
-            <button class="btn-primary" data-rating="good">Згадав</button>
-          </div>
+          <span id="today-count-badge" class="panel-step-badge hidden"></span>
         </div>
+        <div class="today-controls">
+          <div class="subtabs-strip compact" id="today-mode-switch" role="group" aria-label="Розмір порції">
+            <button type="button" class="subtab-pill" data-limit="6">Коротка 6</button>
+            <button type="button" class="subtab-pill active" data-limit="10">Звичайна 10</button>
+            <button type="button" class="subtab-pill" data-limit="15">Повна 15</button>
+          </div>
+          <button type="button" id="today-refresh" class="btn-secondary btn-sm">🔄 Оновити</button>
+        </div>
+        <p id="today-status" role="status"></p>
+        <div id="today-step"></div>
       </div>
+
+      <details class="builder-panel progress-dash-card">
+        <summary class="complexity-summary">
+          <span class="complexity-arrow">▶</span>
+          <strong>📊 Мій прогрес і активні помилки</strong>
+        </summary>
+        <div id="review-dashboard"></div>
+      </details>
     </section>
 
     <!-- 6. AI КОНСТРУКТОР, ІМПОРТ JSON ТА ЕКСПОРТ MP3-УРОКУ -->
@@ -554,10 +553,10 @@
   </div>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=26"></script>
-  <script src="/static/modules/grammar_labs.js?v=26"></script>
-  <script src="/static/modules/vocab_radar.js?v=26"></script>
-  <script src="/static/modules/pip_and_export.js?v=26"></script>
-  <script src="/static/app.js?v=26"></script>
+  <script src="/static/modules/exercises_workbench.js?v=27"></script>
+  <script src="/static/modules/grammar_labs.js?v=27"></script>
+  <script src="/static/modules/vocab_radar.js?v=27"></script>
+  <script src="/static/modules/pip_and_export.js?v=27"></script>
+  <script src="/static/app.js?v=27"></script>
 </body>
 </html>

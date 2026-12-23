@@ -422,7 +422,16 @@ def _extract_search_terms(
     cleaned = REKTION_CLEAN_RE.sub("", cleaned)
     cleaned = re.sub(r"\(.*?\)", "", cleaned).strip()
     cleaned = ARTICLE_PREFIX_RE.sub("", cleaned).strip()
-    cleaned = re.sub(r"^sich\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^\(s\.\)\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    cleaned = re.sub(r"^(?:sich|s\.)\s+", "", cleaned, flags=re.IGNORECASE).strip()
+    # Займенникові плейсхолдери у фразах: "jemanden zum Wahnsinn bringen" -> "zum Wahnsinn bringen"
+    cleaned = re.sub(
+        r"(?<![A-Za-zÄÖÜäöüß])(?:jemanden|jemandem|jemand|etwas|jdn|jdm|etw)\.?(?![A-Za-zÄÖÜäöüß])",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
 
     prep = preposition.strip().lower() if preposition else None
 
@@ -485,22 +494,47 @@ def search_tatoeba(
     allowed_levels = [lvl for lvl, rank in LEVEL_ORDER.items() if rank <= max_rank]
     placeholders = ",".join("?" for _ in allowed_levels)
 
-    sql = f"""
+    base_sql = f"""
         SELECT d.id, d.text, d.word_count, d.popularity, d.has_uk, d.level_est, d.uk_text, d.en_text
         FROM deu_fts f
         JOIN deu_sentences d ON d.id = f.rowid
         WHERE deu_fts MATCH ?
-          AND d.level_est IN ({placeholders})
+          AND d.level_est IN ({{levels}})
           {"AND d.has_uk = 1" if uk_only else ""}
         ORDER BY d.has_uk DESC, d.popularity DESC
         LIMIT 240
     """
+    sql = base_sql.format(levels=placeholders)
+    stale_sql = base_sql.format(levels="'B2+'")
+
+    def _query_candidates(conn, expr: str) -> list[sqlite3.Row]:
+        rows = list(conn.execute(sql, [expr, *allowed_levels]).fetchall())
+        # Runtime-переоцінка застарілих рядків B2+: якщо маркер прибрано з B2_PLUS_MARKERS
+        # (напр. «allerdings»), перераховуємо рівень без модифікації read-only бази.
+        if max_rank < LEVEL_ORDER["B2+"]:
+            for stale in conn.execute(stale_sql, [expr]).fetchall():
+                re_level = estimate_cefr_level(stale["text"], stale["word_count"], stale["popularity"])
+                if LEVEL_ORDER.get(re_level, 4) <= max_rank:
+                    item = dict(stale)
+                    item["level_est"] = re_level
+                    rows.append(item)
+        return rows
 
     try:
         ro_uri = f"file:{quote(target.resolve().as_posix(), safe='/:')}?mode=ro"
         with closing(sqlite3.connect(ro_uri, uri=True)) as conn:
             conn.row_factory = sqlite3.Row
-            candidates = conn.execute(sql, [fts_expr, *allowed_levels]).fetchall()
+            candidates = _query_candidates(conn, fts_expr)
+            if not candidates and len(terms) == 1 and " " in terms[0]:
+                # Фолбек для сталих фраз: шукаємо за найдовшим значущим словом
+                # (напр. «zum Wahnsinn bringen» → «Wahnsinn», якщо точна форма відсутня).
+                stop = {"aber", "auch", "denn", "doch", "eine", "einen", "einem", "einer", "nicht", "oder", "sein", "sich", "sind", "war", "zum", "zur"}
+                content_words = [w for w in WORD_TOKEN_RE.findall(terms[0]) if len(w) >= 4 and w.lower() not in stop]
+                if content_words:
+                    fallback_term = max(content_words, key=len)
+                    candidates = _query_candidates(conn, _fts_quote(fallback_term))
+                    if candidates:
+                        terms = [*terms, fallback_term]
     except sqlite3.Error as exc:
         return {"ready": True, "query": query, "results": [], "total_candidates": 0, "error": str(exc)}
 

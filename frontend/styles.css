@@ -2262,6 +2262,66 @@ details[open] .complexity-arrow {
   background: #f9d6d6;
 }
 
+.vdb-word-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.vdb-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(4, 10, 20, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.vdb-modal {
+  width: min(760px, 100%);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--bg-card);
+  color: var(--text-main);
+  border: 1px solid var(--border-card);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.35);
+}
+
+.vdb-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.vdb-modal-head h3 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.vdb-modal-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.vdb-modal-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--border-divider);
+  border-radius: 12px;
+  background: var(--bg-page);
+}
+
 /* Гарантований відступ знизу, щоб фіксований аудіо-плеєр не перекривав контент і Граматику */
 .main-container {
   padding-bottom: 120px !important;
@@ -2527,3 +2587,30 @@ summary:focus-visible {
     scroll-behavior: auto !important;
   }
 }
+
+/* ===== ☀️ Щоденна сесія «Сьогодні» ===== */
+.today-panel { display: flex; flex-direction: column; gap: 10px; }
+.today-controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.today-step-card { border: 1px solid var(--border, #d8dee9); border-radius: 14px; padding: 16px; background: var(--panel-bg, #fff); display: flex; flex-direction: column; gap: 12px; }
+.today-step-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.today-step-label { font-weight: 700; color: var(--text-main, #1f2937); }
+.today-step-counter { font-size: 13px; color: var(--text-muted, #6b7280); }
+.today-tail-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 12px; font-weight: 700; }
+.today-sentence-de { font-size: 22px; line-height: 1.45; font-weight: 700; margin: 0; }
+.today-sentence-uk { font-size: 18px; line-height: 1.45; margin: 0; }
+.today-word-hint { font-size: 14px; color: var(--text-muted, #6b7280); }
+.today-actions-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.today-ratings { display: flex; gap: 8px; flex-wrap: wrap; }
+.today-feedback { border-radius: 10px; padding: 10px 12px; background: #f8fafc; border: 1px solid var(--border, #d8dee9); }
+.today-feedback.ok { background: #ecfdf5; border-color: #a7f3d0; }
+.today-feedback.err { background: #fef2f2; border-color: #fecaca; }
+.today-feedback.warn { background: #fffbeb; border-color: #fde68a; }
+.today-input-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.today-input-row input { flex: 1 1 220px; }
+.today-answer-box { display: flex; flex-direction: column; gap: 8px; }
+.today-final { display: flex; flex-direction: column; gap: 12px; }
+.today-final h3 { margin: 0; }
+.today-forecast-list { display: flex; gap: 8px; flex-wrap: wrap; }
+.today-forecast-pill { padding: 6px 10px; border-radius: 999px; background: #eff6ff; border: 1px solid #bfdbfe; font-size: 13px; }
+.today-mic-btn.listening { background: #fee2e2; border-color: #fca5a5; }
+.today-choices-row { display: flex; gap: 8px; flex-wrap: wrap; }

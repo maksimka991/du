@@ -191,9 +191,9 @@ window.DuApp = window.DuApp || {};
 
   function statusBadgeHtml(prog) {
     const st = prog?.status || "new";
-    if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Зашквар — перездай</span>`;
+    if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Помилка — повторити</span>`;
     if (st === "passed") return `<span class="item-status-badge status-passed">✅ Пройдено</span>`;
-    if (st === "due") return `<span class="item-status-badge status-due">⏰ Освіжити</span>`;
+    if (st === "due") return `<span class="item-status-badge status-due">⏰ Час повторити</span>`;
     return `<span class="item-status-badge">🆕 Нове</span>`;
   }
 

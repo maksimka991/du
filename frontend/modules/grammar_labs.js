@@ -31,9 +31,9 @@ window.DuApp = window.DuApp || {};
 
   function statusBadgeHtml(prog) {
     const st = prog?.status || "new";
-    if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Зашквар — перездай</span>`;
+    if (st === "failed") return `<span class="item-status-badge status-failed">🔴 Помилка — повторити</span>`;
     if (st === "passed") return `<span class="item-status-badge status-passed">✅ Пройдено</span>`;
-    if (st === "due") return `<span class="item-status-badge status-due">⏰ Освіжити</span>`;
+    if (st === "due") return `<span class="item-status-badge status-due">⏰ Час повторити</span>`;
     return `<span class="item-status-badge">🆕 Нове</span>`;
   }
 
@@ -91,6 +91,14 @@ window.DuApp = window.DuApp || {};
   function renderModulesSidebar() {
     const nav = document.getElementById("gl-modules-nav");
     if (!nav) return;
+    const totalModules = gl.modules.length || 10;
+    const startedModules = gl.modules.filter(
+      (m) => Number(m.passed_items || 0) + Number(m.failed_items || 0) > 0
+    ).length;
+    const topProgress = document.getElementById("gl-topics-progress");
+    if (topProgress) {
+      topProgress.textContent = `Опрацьовано тем: ${startedModules} з ${totalModules}`;
+    }
     nav.innerHTML = "";
     gl.modules.forEach((m) => {
       const btn = document.createElement("button");

@@ -3,11 +3,59 @@ from contextlib import closing
 
 from backend import database
 from backend.exercise_engine import WORD_MASTERY_EXERCISES
+from backend.srs import exercise_group
 from backend.vocab_parser import normalize_lemma
 from test_import import LibraryTestCase
 
 
 class ProgressAndZashkvarTests(LibraryTestCase):
+    def _word_items_by_group(self, hw):
+        norm_hw = normalize_lemma(hw)
+        ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
+        by_group = {}
+        for ex_key in WORD_MASTERY_EXERCISES:
+            for it in ctx.get(ex_key, []):
+                raw = it.get("headword") or it.get("answer_headword") or it.get("word_lemma") or ""
+                if normalize_lemma(raw) == norm_hw:
+                    by_group.setdefault(exercise_group(ex_key), []).append((ex_key, it))
+        return by_group
+
+    def _word_card_id(self, hw):
+        norm_hw = normalize_lemma(hw)
+        return next(
+            c["id"]
+            for c in self.client.get("/api/cards").json()["cards"]
+            if normalize_lemma(c["headword"]) == norm_hw
+        )
+
+    def _post_attempt(self, ex_key, it, hw, *, is_correct=True, **extra):
+        payload = {
+            "exercise_type": ex_key,
+            "is_correct": is_correct,
+            "word_lemma": hw,
+            "item_key": it["item_key"],
+            **extra,
+        }
+        res = self.client.post("/api/exercises/attempt", json=payload)
+        self.assertEqual(res.status_code, 200, res.text)
+        return res.json()["item_state"]
+
+    def _make_word_mastered_over_days(self, hw):
+        """Проходить 4 кроки (групи 1→4) у різні календарні дні."""
+        by_group = self._word_items_by_group(hw)
+        card_id = self._word_card_id(hw)
+        for group, expected_stage in ((1, 1), (2, 2), (3, 3), (4, 4)):
+            if expected_stage > 1:
+                with closing(database.get_connection()) as conn, conn:
+                    conn.execute(
+                        "UPDATE review_state SET last_stage_advance_day = '2000-01-01' WHERE card_id = ?",
+                        (card_id,),
+                    )
+            ex_key, it = by_group[group][0]
+            state = self._post_attempt(ex_key, it, hw)
+            self.assertEqual(state["word_mastery_stage"], expected_stage)
+        return card_id
+
     def test_zashkvar_prioritized_first_and_cleared_on_pass(self):
         self.client.post("/api/words/sync")
         ctx = self.client.get("/api/exercises/context?smart=true").json()
@@ -76,59 +124,151 @@ class ProgressAndZashkvarTests(LibraryTestCase):
         self.assertEqual(res.json()["item_state"]["status"], "failed")
         self.assertEqual(res.json()["item_state"]["needs_review"], 1)
 
+    def test_same_screen_retry_keeps_error_until_next_clean_pass(self):
+        item = self.client.get("/api/exercises/context?smart=true").json()["exercises"]["cloze_grammar"][0]
+        ikey = item["item_key"]
+        hw = item["headword"]
+
+        err = self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": False, "word_lemma": hw, "item_key": ikey, "log_error": True},
+        ).json()["item_state"]
+        self.assertEqual(err["status"], "failed")
+        self.assertEqual(err["resolution_state"], "error_pending")
+        self.assertEqual(err["needs_review"], 1)
+
+        retry = self.client.post(
+            "/api/exercises/attempt",
+            json={
+                "exercise_type": "cloze_grammar",
+                "is_correct": True,
+                "word_lemma": hw,
+                "item_key": ikey,
+                "log_error": True,
+                "same_screen_retry": True,
+            },
+        ).json()["item_state"]
+        self.assertEqual(retry["status"], "failed")
+        self.assertEqual(retry["resolution_state"], "fixed_same_screen")
+        self.assertEqual(retry["needs_review"], 1)
+        radar = self.client.get("/api/radar").json()
+        self.assertEqual(radar["total_attempts"], 1)
+        self.assertEqual(radar["total_errors"], 1)
+        self.assertEqual(self.client.get("/api/progress/dashboard").json()["zashkvar_count"], 1)
+
+        clean = self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": True, "word_lemma": hw, "item_key": ikey},
+        ).json()["item_state"]
+        self.assertEqual(clean["status"], "passed")
+        self.assertEqual(clean["resolution_state"], "none")
+        self.assertEqual(clean["needs_review"], 0)
+        self.assertEqual(self.client.get("/api/progress/dashboard").json()["zashkvar_count"], 0)
+
+    def test_used_hint_marks_hint_pending_without_error_or_debt(self):
+        item = self.client.get("/api/exercises/context?smart=true").json()["exercises"]["cloze_grammar"][0]
+        ikey = item["item_key"]
+        hw = item["headword"]
+
+        res = self.client.post(
+            "/api/exercises/attempt",
+            json={
+                "exercise_type": "cloze_grammar",
+                "is_correct": True,
+                "word_lemma": hw,
+                "item_key": ikey,
+                "used_hint": True,
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        state = res.json()["item_state"]
+        self.assertEqual(state["resolution_state"], "hint_pending")
+        self.assertEqual(state["needs_review"], 0)
+        self.assertEqual(state["status"], "hinted")
+        radar = self.client.get("/api/radar").json()
+        self.assertEqual(radar["total_attempts"], 0)
+        self.assertEqual(self.client.get("/api/progress/dashboard").json()["zashkvar_count"], 0)
+        # Слово не покарано: сходинка не знижена, а чистий повтор пізніше закриє hint_pending
+        ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]["cloze_grammar"]
+        hinted_item = next(it for it in ctx if it["item_key"] == ikey)
+        self.assertEqual(hinted_item["progress"]["status"], "hinted")
+
     def test_word_mastered_only_when_all_its_exercises_passed_without_zashkvar(self):
         self.client.post("/api/words/sync")
-        ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
-
-        # Збираємо всі перевірювані вправи для першої активної картки (der Schlüssel)
         cards = self.client.get("/api/cards").json()["cards"]
         hw = cards[0]["headword"]
         norm_hw = normalize_lemma(hw)
+        card_id = self._word_card_id(hw)
+        by_group = self._word_items_by_group(hw)
+        self.assertTrue(all(group in by_group for group in (1, 2, 3, 4)))
 
-        word_items = []
-        for ex_key in WORD_MASTERY_EXERCISES:
-            for it in ctx.get(ex_key, []):
-                raw = it.get("headword") or it.get("answer_headword") or it.get("word_lemma") or ""
-                if normalize_lemma(raw) == norm_hw:
-                    word_items.append((ex_key, it))
-        self.assertGreaterEqual(len(word_items), 3)
+        # День 1: перша чиста відповідь (група 1) піднімає лише на крок 1/4
+        ex1, it1 = by_group[1][0]
+        state1 = self._post_attempt(ex1, it1, hw)
+        self.assertEqual(state1["word_mastery_stage"], 1)
+        self.assertIn("next_review_label", state1)
+        # Навіть якщо того ж дня зробити складну вправу — не більше +1 кроку за день
+        ex4, it4 = by_group[4][0]
+        state_same_day = self._post_attempt(ex4, it4, hw)
+        self.assertEqual(state_same_day["word_mastery_stage"], 1)
 
-        # Проходимо всі, крім останнього
-        for ex_key, it in word_items[:-1]:
-            self.client.post(
-                "/api/exercises/attempt",
-                json={"exercise_type": ex_key, "is_correct": True, "word_lemma": hw, "item_key": it["item_key"]},
-            )
         dash_mid = self.client.get("/api/progress/dashboard").json()
         wm_mid = next(w for w in dash_mid["word_mastery"] if w["lemma"] == norm_hw)
         self.assertEqual(wm_mid["stage"], "learning")
-        self.assertEqual(wm_mid["passed_items"], len(word_items) - 1)
+        self.assertEqual(wm_mid["mastery_stage"], 1)
+        self.assertEqual(wm_mid["needs_refresh"], False)
 
-        # Зашквар на останньому завданні -> статус zashkvar і first_fail вказує на нього
-        last_ex, last_it = word_items[-1]
-        self.client.post(
-            "/api/exercises/attempt",
-            json={"exercise_type": last_ex, "is_correct": False, "word_lemma": hw, "item_key": last_it["item_key"]},
-        )
-        dash_fail = self.client.get("/api/progress/dashboard").json()
-        wm_fail = next(w for w in dash_fail["word_mastery"] if w["lemma"] == norm_hw)
-        self.assertEqual(wm_fail["stage"], "zashkvar")
-        self.assertEqual(wm_fail["first_fail"]["item_key"], last_it["item_key"])
+        # Дні 2–4: по одному кроку за календарний день (групи 2, 3, 4)
+        for group, expected_stage in ((2, 2), (3, 3), (4, 4)):
+            with closing(database.get_connection()) as conn, conn:
+                conn.execute(
+                    "UPDATE review_state SET last_stage_advance_day = '2000-01-01' WHERE card_id = ?",
+                    (card_id,),
+                )
+            ex_key, it = by_group[group][0]
+            state = self._post_attempt(ex_key, it, hw)
+            self.assertEqual(state["word_mastery_stage"], expected_stage)
 
-        # Перездаємо останнє завдання правильно -> слово стає mastered (і в words теж!)
-        self.client.post(
-            "/api/exercises/attempt",
-            json={"exercise_type": last_ex, "is_correct": True, "word_lemma": hw, "item_key": last_it["item_key"]},
-        )
+        sync_res = self.client.post("/api/words/sync")
+        self.assertEqual(sync_res.status_code, 200)
         dash_done = self.client.get("/api/progress/dashboard").json()
         wm_done = next(w for w in dash_done["word_mastery"] if w["lemma"] == norm_hw)
         self.assertEqual(wm_done["stage"], "mastered")
-        self.assertEqual(wm_done["passed_items"], len(word_items))
+        self.assertEqual(wm_done["mastery_stage"], 4)
+        self.assertEqual(wm_done["needs_refresh"], False)
         self.assertEqual(wm_done["failed_items"], 0)
 
         w_rows = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == norm_hw]
         self.assertTrue(w_rows)
         self.assertEqual(w_rows[0]["status"], "mastered")
+
+        # Коли настав плановий повтор, mastered НЕ скидається в learning:
+        # лише needs_refresh=True («✅ Знаю · час повторити»)
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                "UPDATE review_state SET due_at = ? WHERE card_id = ?",
+                ((datetime.now(timezone.utc) - timedelta(days=1)).isoformat(), card_id),
+            )
+        dash_refresh = self.client.get("/api/progress/dashboard").json()
+        wm_refresh = next(w for w in dash_refresh["word_mastery"] if w["lemma"] == norm_hw)
+        self.assertEqual(wm_refresh["stage"], "mastered")
+        self.assertTrue(wm_refresh["needs_refresh"])
+        w_after = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == norm_hw][0]
+        self.assertEqual(w_after["status"], "mastered")
+        self.assertTrue(w_after["exercise_mastery"]["needs_refresh"])
+
+        # Помилка на mastered знижує рівно на 1 крок (4 → 3), а не обнуляє
+        ex_fail, it_fail = by_group[4][1]
+        self._post_attempt(ex_fail, it_fail, hw, is_correct=False)
+        with closing(database.get_connection()) as conn:
+            rs = conn.execute(
+                "SELECT mastery_stage, due_at, recall_streak FROM review_state WHERE card_id = ?",
+                (card_id,),
+            ).fetchone()
+        self.assertEqual(rs["mastery_stage"], 3)
+        self.assertEqual(rs["recall_streak"], 0)
+        w_after_err = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == norm_hw][0]
+        self.assertEqual(w_after_err["status"], "learning")
 
     def test_grammar_lab_zashkvar_smart_order_and_review_intervals(self):
         detail = self.client.get("/api/grammar/modules/strong_verbs?smart=true").json()
@@ -161,7 +301,7 @@ class ProgressAndZashkvarTests(LibraryTestCase):
         self.assertTrue(q)
         self.assertEqual(q[0]["next_intervals"]["again"]["label"], "10 хв")
         self.assertEqual(q[0]["next_intervals"]["hard"]["label"], "1 день")
-        self.assertEqual(q[0]["next_intervals"]["good"]["label"], "3 дні")
+        self.assertEqual(q[0]["next_intervals"]["good"]["label"], "1 день")
 
         # Якщо картка мала далекий інтервал (14 дн.), зашквар у вправі підсуває її на завтра
         card_id = q[0]["card_id"]
@@ -196,14 +336,28 @@ class ProgressAndZashkvarTests(LibraryTestCase):
             "/api/exercises/attempt",
             json={"exercise_type": "cloze_grammar", "is_correct": False, "word_lemma": hw, "item_key": ikey, "log_error": True},
         )
-        # 2. Виправлення на тому ж екрані (log_error=False) НЕ дублює error_log, але ЗНІМАЄ зашквар
-        self.client.post(
+        # 2. Виправлення на тому ж екрані (log_error=False → same_screen) НЕ дублює error_log,
+        #    ставить fixed_same_screen, але ТРИМАЄ борг needs_review=1 до наступного чистого підходу
+        retry = self.client.post(
             "/api/exercises/attempt",
             json={"exercise_type": "cloze_grammar", "is_correct": True, "word_lemma": hw, "item_key": ikey, "log_error": False},
-        )
+        ).json()["item_state"]
+        self.assertEqual(retry["resolution_state"], "fixed_same_screen")
+        self.assertEqual(retry["needs_review"], 1)
         radar = self.client.get("/api/radar").json()
         self.assertEqual(radar["total_attempts"], 1)
         self.assertEqual(radar["total_errors"], 1)
+        dash = self.client.get("/api/progress/dashboard").json()
+        self.assertEqual(dash["zashkvar_count"], 1)
+
+        # Лише окремий чистий прохід (same_screen_retry=False) закриває борг
+        clean = self.client.post(
+            "/api/exercises/attempt",
+            json={"exercise_type": "cloze_grammar", "is_correct": True, "word_lemma": hw, "item_key": ikey, "same_screen_retry": False},
+        ).json()["item_state"]
+        self.assertEqual(clean["needs_review"], 0)
+        self.assertEqual(clean["resolution_state"], "none")
+        self.assertEqual(clean["status"], "passed")
         dash = self.client.get("/api/progress/dashboard").json()
         self.assertEqual(dash["zashkvar_count"], 0)
 
@@ -367,16 +521,8 @@ class ProgressAndZashkvarTests(LibraryTestCase):
         hw = card["headword"]
         norm_hw = normalize_lemma(hw)
 
-        # 1. Проходимо ВСІ вправи слова -> mastered ПЕРЕЖИВАЄ sync та status="auto" (навіть без recall_streak>=2!)
-        ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
-        for ex_key in WORD_MASTERY_EXERCISES:
-            for it in ctx.get(ex_key, []):
-                raw = it.get("headword") or it.get("answer_headword") or it.get("word_lemma") or ""
-                if normalize_lemma(raw) == norm_hw:
-                    self.client.post(
-                        "/api/exercises/attempt",
-                        json={"exercise_type": ex_key, "is_correct": True, "word_lemma": hw, "item_key": it["item_key"]},
-                    )
+        # 1. 4 кроки по різних днях -> mastered ПЕРЕЖИВАЄ sync та status="auto"
+        self._make_word_mastered_over_days(hw)
         self.client.post("/api/words/sync")
         w_after_sync = [w for w in self.client.get("/api/words").json()["words"] if w["lemma"] == norm_hw][0]
         self.assertEqual(w_after_sync["status"], "mastered")
