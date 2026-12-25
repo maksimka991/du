@@ -76,10 +76,9 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertEqual(ex_res.status_code, 200)
         ex = ex_res.json()["exercises"]
         expected_keys = {
-            "cloze_grammar", "cloze_audio", "cloze_collocation", "triple_context",
+            "cloze_grammar", "cloze_audio", "cloze_collocation",
             "order_full", "order_clause", "vanishing", "skeleton", "audio_zoom",
-            "mini_dialogue", "context_remix", "minimal_pairs", "story_pack",
-            "synonyms_nuance",
+            "context_remix", "minimal_pairs", "synonyms_nuance",
         }
         self.assertEqual(set(ex.keys()), expected_keys)
         for key in expected_keys:

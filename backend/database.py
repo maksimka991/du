@@ -285,6 +285,10 @@ def init_db() -> None:
             conn.execute(
                 "UPDATE item_progress SET resolution_state = 'error_pending' WHERE needs_review = 1"
             )
+        # Прибираємо застарілі борги вимкнених після дизлайків вправ (v0.6.3)
+        conn.execute(
+            "DELETE FROM item_progress WHERE exercise_type IN ('triple_context', 'mini_dialogue', 'story_pack')"
+        )
         if rs_just_migrated:
             for r in conn.execute("SELECT card_id, recall_streak FROM review_state").fetchall():
                 crow = conn.execute("SELECT headword FROM cards WHERE id = ?", (r["card_id"],)).fetchone()

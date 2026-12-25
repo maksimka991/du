@@ -1,5 +1,5 @@
 /* ==========================================================================
-   МОДУЛЬ 1: КОМБАЙН КОНТЕКСТНИХ ВПРАВ (14 окремих підвкладок + Драбинка)
+   МОДУЛЬ 1: КОМБАЙН КОНТЕКСТНИХ ВПРАВ (11 активних підвкладок + Драбинка)
    ========================================================================== */
 window.DuApp = window.DuApp || {};
 
@@ -8,17 +8,14 @@ window.DuApp = window.DuApp || {};
     { key: "cloze_grammar", label: "1 · Cloze: Граматика", desc: "Впиши або обери правильний артикль, займенник або форму дієслова в реченні." },
     { key: "cloze_audio", label: "2 · Аудіо-Cloze", desc: "Прослухай речення і впиши на слух пропущену форму ключового слова." },
     { key: "cloze_collocation", label: "3 · Колокації", desc: "Стійкі пари іменник + дієслово (einen Fehler machen, Pech haben, Bescheid sagen...)." },
-    { key: "triple_context", label: "4 · Вгадай за 3 реченнями", desc: "Усі 3 речення без перекладу з прихованим словом у різних формах — виведи слово з контексту!" },
-    { key: "order_full", label: "5 · Конструктор Satzklammer", desc: "Збери німецьке речення з окремих слів (перше слово з малої літери, без підказок)." },
-    { key: "order_clause", label: "6 · Хвіст після сполучника", desc: "Перша частина й сполучник (weil, damit, obwohl, dass, wenn) вже є — збери другу частину!" },
-    { key: "vanishing", label: "7 · Розчинення речення", desc: "4 кроки запам'ятовування конструкції: Повне → Без рамки → Якорі → По пам'яті." },
-    { key: "skeleton", label: "8 · Кістяк речення", desc: "Переклад з української за допомогою словникових початкових форм (усно або чернеткою)." },
-    { key: "audio_zoom", label: "9 · Аудіо-зум", desc: "Розуміння на слух сходинками: 1.0x без тексту → 0.8x → Німецький текст → Переклад і розбір." },
-    { key: "mini_dialogue", label: "10 · Міні-діалог ⭐", desc: "Жива реакція німецькою на німецьке питання співрозмовника за опорними словами (без УКР!)." },
-    { key: "context_remix", label: "11 · Перебудова (Remix)", desc: "Зміни один параметр (множина, особа, час, Wo↔Wohin) і заповни слова, які зазнали змін." },
-    { key: "minimal_pairs", label: "12 · Речення-близнюки", desc: "Два схожі речення поруч для розрізнення пар-пасток (liegen/legen, in die/in den, günstig/billig)." },
-    { key: "story_pack", label: "13 · Мікро-історії тижня", desc: "Зв'язний сюжет із 8–10 слів разом: режим читання/прослуховування та сюжетні пропуски." },
-    { key: "synonyms_nuance", label: "14 · Синоніми та відтінки", desc: "Обери точний синонім за контекстом (Ding / Sache / Gegenstand / Objekt, billig / günstig, schwer / schwierig...)." },
+    { key: "order_full", label: "4 · Конструктор Satzklammer", desc: "Збери німецьке речення з окремих слів (перше слово з малої літери, без підказок)." },
+    { key: "order_clause", label: "5 · Хвіст після сполучника", desc: "Перша частина й сполучник (weil, damit, obwohl, dass, wenn) вже є — збери другу частину!" },
+    { key: "vanishing", label: "6 · Розчинення речення", desc: "4 кроки запам'ятовування конструкції: Повне → Без рамки → Якорі → По пам'яті." },
+    { key: "skeleton", label: "7 · Кістяк речення", desc: "Переклад з української за допомогою словникових початкових форм (усно або чернеткою)." },
+    { key: "audio_zoom", label: "8 · Аудіо-зум", desc: "Розуміння на слух сходинками: 1.0x без тексту → 0.8x → Німецький текст → Переклад і розбір." },
+    { key: "context_remix", label: "9 · Перебудова (Remix)", desc: "Зміни один параметр (множина, особа, час, Wo↔Wohin) і заповни слова, які зазнали змін." },
+    { key: "minimal_pairs", label: "10 · Речення-близнюки", desc: "Два схожі речення поруч для розрізнення пар-пасток (liegen/legen, in die/in den, günstig/billig)." },
+    { key: "synonyms_nuance", label: "11 · Синоніми та відтінки", desc: "Обери точний синонім за контекстом (Ding / Sache / Gegenstand / Objekt, billig / günstig, schwer / schwierig...)." },
   ];
 
   const RATINGS_STORAGE_KEY = "du_exercise_ratings_v1";
@@ -633,8 +630,6 @@ window.DuApp = window.DuApp || {};
 
     if (wb.activeKey === "cloze_grammar" || wb.activeKey === "cloze_audio" || wb.activeKey === "cloze_collocation") {
       renderClozeExercise(body, item, wb.activeKey);
-    } else if (wb.activeKey === "triple_context") {
-      renderTripleContext(body, item);
     } else if (wb.activeKey === "order_full" || wb.activeKey === "order_clause") {
       renderOrderBuilder(body, item, wb.activeKey === "order_clause");
     } else if (wb.activeKey === "vanishing") {
@@ -643,14 +638,10 @@ window.DuApp = window.DuApp || {};
       renderSkeleton(body, item);
     } else if (wb.activeKey === "audio_zoom") {
       renderAudioZoom(body, item);
-    } else if (wb.activeKey === "mini_dialogue") {
-      renderMiniDialogue(body, item);
     } else if (wb.activeKey === "context_remix") {
       renderContextRemix(body, item);
     } else if (wb.activeKey === "minimal_pairs") {
       renderMinimalPairs(body, item);
-    } else if (wb.activeKey === "story_pack") {
-      renderStoryPack(body, item);
     } else if (wb.activeKey === "synonyms_nuance") {
       renderSynonymNuance(body, item);
     }

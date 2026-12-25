@@ -24,25 +24,21 @@ from backend.grammar_catalog import (
     COLLOCATION_ITEMS,
     CONTEXT_REMIX_ITEMS,
     GRAMMAR_LABS,
-    MINI_DIALOGUES,
     MINIMAL_PAIRS_ITEMS,
-    STORY_PACKS,
 )
 from backend.review import get_review_due_count
 from backend.vocab_parser import normalize_lemma
 
-# Усі 14 контекстних вправ із трекінгом прогресу, які беруть участь у засвоєнні слова
+# Усі 11 активних контекстних вправ (10 карточних у WORD_MASTERY_EXERCISES + 11 · Синоніми)
 WORD_MASTERY_EXERCISES = (
     "cloze_grammar",
     "cloze_audio",
-    "triple_context",
     "order_full",
     "order_clause",
     "cloze_collocation",
     "vanishing",
     "skeleton",
     "audio_zoom",
-    "mini_dialogue",
     "context_remix",
     "minimal_pairs",
 )
@@ -51,17 +47,14 @@ EXERCISE_SHORT_LABELS = {
     "cloze_grammar": "1 · Cloze: Граматика",
     "cloze_audio": "2 · Аудіо-Cloze",
     "cloze_collocation": "3 · Колокації",
-    "triple_context": "4 · Вгадай за 3 реченнями",
-    "order_full": "5 · Конструктор",
-    "order_clause": "6 · Хвіст після сполучника",
-    "vanishing": "7 · Розчинення",
-    "skeleton": "8 · Кістяк",
-    "audio_zoom": "9 · Аудіо-зум",
-    "mini_dialogue": "10 · Міні-діалог",
-    "context_remix": "11 · Перебудова",
-    "minimal_pairs": "12 · Речення-близнюки",
-    "story_pack": "13 · Мікро-історії",
-    "synonyms_nuance": "14 · Синоніми",
+    "order_full": "4 · Конструктор",
+    "order_clause": "5 · Хвіст після сполучника",
+    "vanishing": "6 · Розчинення",
+    "skeleton": "7 · Кістяк",
+    "audio_zoom": "8 · Аудіо-зум",
+    "context_remix": "9 · Перебудова",
+    "minimal_pairs": "10 · Речення-близнюки",
+    "synonyms_nuance": "11 · Синоніми",
 }
 
 _STATUS_SORT_PRIORITY = {"failed": 0, "hinted": 1, "due": 2, "new": 3, "passed": 4}
@@ -805,67 +798,17 @@ def build_context_exercises(
             "notes": sent.get("complexity_notes", []),
         })
 
-    # 8. Вгадай слово за 3 контекстами (Triple-Context Cloze)
-    triple_context: list[dict[str, Any]] = []
-    for card in cards:
-        sents = card.get("sentences") or []
-        if len(sents) < 2:
-            continue
-        bare_head = re.sub(r"^(der|die|das|sich)\s+", "", card["spoken_lemma"], flags=re.IGNORECASE).strip()
-        stem = bare_head[: max(4, len(bare_head) - 2)] if len(bare_head) >= 5 else bare_head
-
-        masked_list = []
-        forms_found = []
-        for s in sents:
-            de_s = s["de"]
-            m = re.search(rf"\b([A-Za-zÄÖÜäöüß]*{re.escape(stem)}[A-Za-zÄÖÜäöüß]*)\b", de_s, flags=re.IGNORECASE)
-            if not m and bare_head.endswith("en"):
-                # Для сильних дієслів із чергуванням кореня (geben -> gibst/gibt/gegeben, helfen -> hilfst/half/geholfen)
-                card_verb_tok = next(
-                    (
-                        t for t in (s.get("tokens") or [])
-                        if ((t.get("popup") or {}).get("infinitive") or "").lower() == bare_head.lower()
-                    ),
-                    None,
-                )
-                if card_verb_tok:
-                    found_w = card_verb_tok["word"]
-                    masked_s = re.sub(rf"\b{re.escape(found_w)}\b", "[ ___ ]", de_s, count=1)
-                    masked_list.append({"level": s["level"], "masked_de": masked_s, "full_de": de_s, "uk": s["uk"], "form": found_w})
-                    forms_found.append(found_w)
-                    continue
-            if m:
-                found_w = m.group(1)
-                masked_s = de_s[: m.start(1)] + "[ ___ ]" + de_s[m.end(1) :]
-                masked_list.append({"level": s["level"], "masked_de": masked_s, "full_de": de_s, "uk": s["uk"], "form": found_w})
-                forms_found.append(found_w)
-
-        if len(masked_list) >= 2:
-            triple_context.append({
-                "id": f"tc_{card['id']}",
-                "card_id": card["id"],
-                "answer_headword": card["spoken_lemma"],
-                "bare_answer": bare_head,
-                "translation": card["translation"],
-                "pos_hint": card["category"],
-                "sentences": masked_list,
-                "forms_found": forms_found,
-            })
-
     raw_exercises = {
         "cloze_grammar": cloze_grammar,
         "cloze_audio": cloze_audio,
         "cloze_collocation": COLLOCATION_ITEMS,
-        "triple_context": triple_context,
         "order_full": order_full,
         "order_clause": order_clause,
         "vanishing": vanishing,
         "skeleton": skeleton,
         "audio_zoom": audio_zoom,
-        "mini_dialogue": MINI_DIALOGUES,
         "context_remix": CONTEXT_REMIX_ITEMS,
         "minimal_pairs": MINIMAL_PAIRS_ITEMS,
-        "story_pack": STORY_PACKS,
         "synonyms_nuance": SYNONYM_NUANCE_ITEMS,
     }
 
