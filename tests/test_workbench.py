@@ -337,8 +337,15 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
             ["like"],
         )
         self.client.post("/api/exercise-ratings", json={"exercise_key": "cloze_grammar"})
-        imp = self.client.post("/api/progress/import", json=exported)
+        # Імпорт старого бекапу з видаленими типами (story_pack) має їх відфільтрувати
+        exported_with_legacy = dict(exported)
+        exported_with_legacy["item_progress"] = list(exported.get("item_progress") or []) + [
+            {"item_key": "wb:story_pack:story_oct_10", "exercise_type": "story_pack", "needs_review": 1}
+        ]
+        imp = self.client.post("/api/progress/import", json=exported_with_legacy)
         self.assertEqual(imp.status_code, 200, imp.text)
+        self.assertGreaterEqual(imp.json()["import"]["skipped"], 1)
+        self.assertNotIn("wb:story_pack:story_oct_10", database.get_item_progress_map())
         self.assertEqual(self.client.get("/api/exercise-ratings").json()["ratings"], {"cloze_grammar": "like"})
         self.assertEqual(
             self.client.post("/api/progress/import", json={"version": 99}).status_code,

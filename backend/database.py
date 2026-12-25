@@ -1686,7 +1686,8 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                 stats["review_history"] += 1
 
             for row in payload.get("item_progress") or []:
-                if not isinstance(row, dict) or not row.get("item_key"):
+                ex_type = str(row.get("exercise_type") or "") if isinstance(row, dict) else ""
+                if not isinstance(row, dict) or not row.get("item_key") or ex_type in REMOVED_EXERCISE_TYPES:
                     stats["skipped"] += 1
                     continue
                 conn.execute(

@@ -2581,9 +2581,11 @@ function renderSkeletonStep(box, step, focus = false) {
       return;
     }
     const cmp = compareGermanDraft(val, item.full_de || "");
+    step._skeletonDiff = cmp;
     submitExerciseAnswer(step, cmp.exact, today.usedHint, e.currentTarget);
   });
   box.querySelector("#today-sk-show")?.addEventListener("click", (e) => {
+    step._skeletonDiff = null;
     submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
   });
   if (focus) draftEl?.focus();
@@ -2632,7 +2634,13 @@ function renderAudioZoomStep(box, step, focus = false) {
     playSentenceAudio(sentence, kind);
   };
   box.querySelector("#today-az-normal")?.addEventListener("click", () => play("de_normal"));
-  box.querySelector("#today-az-slow")?.addEventListener("click", () => play("de_slow"));
+  box.querySelector("#today-az-slow")?.addEventListener("click", () => {
+    if (z < 1) {
+      step._zoomStep = 1;
+      renderAudioZoomStep(box, step, false);
+    }
+    play("de_slow");
+  });
   box.querySelector("#today-az-text")?.addEventListener("click", () => {
     today.usedHint = true;
     step._zoomStep = Math.max(z, 2);
@@ -2736,9 +2744,17 @@ function renderContextRemixStep(box, step, focus = false) {
     </div>`;
   const line = box.querySelector("#today-rmx-line");
   const inputs = [];
+  let lastFocused = null;
   const tokens = Array.isArray(item.template_tokens) ? item.template_tokens : [];
   const answers = Array.isArray(item.answers) ? item.answers : [];
   let ansIdx = 0;
+  const checkBtn = box.querySelector("#today-rmx-check");
+  const submitRemix = () => {
+    const allOk =
+      inputs.length > 0 &&
+      inputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
+    submitExerciseAnswer(step, allOk, today.usedHint, checkBtn);
+  };
   tokens.forEach((tok) => {
     const t = String(tok);
     if (t.startsWith("___")) {
@@ -2749,6 +2765,14 @@ function renderContextRemixStep(box, step, focus = false) {
       inp.autocomplete = "off";
       inp.dataset.expected = answers[ansIdx++] || "";
       inp.style.width = `${Math.max(8, String(inp.dataset.expected || "").length + 2)}ch`;
+      inp.addEventListener("focus", () => { lastFocused = inp; });
+      inp.addEventListener("click", () => { lastFocused = inp; });
+      inp.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          submitRemix();
+        }
+      });
       inputs.push(inp);
       line.appendChild(inp);
       const punct = t.slice(3);
@@ -2758,12 +2782,11 @@ function renderContextRemixStep(box, step, focus = false) {
       line.appendChild(document.createTextNode(`${t} `));
     }
   });
-  box.querySelector("#today-rmx-check")?.addEventListener("click", (e) => {
-    const allOk =
-      inputs.length > 0 &&
-      inputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
-    submitExerciseAnswer(step, allOk, today.usedHint, e.currentTarget);
-  });
+  lastFocused = inputs[0] || null;
+  if (inputs.length && window.DuApp.createUmlautBar) {
+    line.insertAdjacentElement("afterend", window.DuApp.createUmlautBar(() => lastFocused || inputs[0]));
+  }
+  checkBtn?.addEventListener("click", submitRemix);
   box.querySelector("#today-rmx-show")?.addEventListener("click", (e) => {
     submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
   });
@@ -2777,7 +2800,7 @@ function renderMinimalPairsStep(box, step, focus = false) {
       ${todayPendingNoteHtml()}
       ${todayMetaHtml(step)}
       <h3 style="margin-top:4px;">${escapeHtml(item.title || "Речення-близнюки")}</h3>
-      <div class="builder-columns" style="margin-top:8px;">
+      <div class="builder-columns" id="today-mp-grid" style="margin-top:8px;">
         <div class="wb-pair-card" id="today-mp-a"></div>
         <div class="wb-pair-card" id="today-mp-b"></div>
       </div>
@@ -2788,6 +2811,14 @@ function renderMinimalPairsStep(box, step, focus = false) {
       <div id="today-step-feedback"></div>
     </div>`;
   const allInputs = [];
+  let lastFocused = null;
+  const checkBtn = box.querySelector("#today-mp-check");
+  const submitPairs = () => {
+    const allOk =
+      allInputs.length > 0 &&
+      allInputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
+    submitExerciseAnswer(step, allOk, today.usedHint, checkBtn);
+  };
   const buildPair = (mountId, label, sObj) => {
     const mount = box.querySelector(mountId);
     if (!mount) return;
@@ -2810,6 +2841,14 @@ function renderMinimalPairsStep(box, step, focus = false) {
         inp.autocomplete = "off";
         inp.dataset.expected = answers[idx] || "";
         inp.style.width = `${Math.max(8, String(inp.dataset.expected || "").length + 2)}ch`;
+        inp.addEventListener("focus", () => { lastFocused = inp; });
+        inp.addEventListener("click", () => { lastFocused = inp; });
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            submitPairs();
+          }
+        });
         allInputs.push(inp);
         line.appendChild(inp);
       }
@@ -2822,12 +2861,12 @@ function renderMinimalPairsStep(box, step, focus = false) {
   };
   buildPair("#today-mp-a", "Ситуація А", item.sent_a);
   buildPair("#today-mp-b", "Ситуація Б", item.sent_b);
-  box.querySelector("#today-mp-check")?.addEventListener("click", (e) => {
-    const allOk =
-      allInputs.length > 0 &&
-      allInputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
-    submitExerciseAnswer(step, allOk, today.usedHint, e.currentTarget);
-  });
+  lastFocused = allInputs[0] || null;
+  const grid = box.querySelector("#today-mp-grid");
+  if (grid && allInputs.length && window.DuApp.createUmlautBar) {
+    grid.insertAdjacentElement("afterend", window.DuApp.createUmlautBar(() => lastFocused || allInputs[0]));
+  }
+  checkBtn?.addEventListener("click", submitPairs);
   box.querySelector("#today-mp-show")?.addEventListener("click", (e) => {
     submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
   });
@@ -2862,6 +2901,24 @@ function renderSynonymNuanceStep(box, step, focus = false) {
   line.appendChild(inp);
   line.appendChild(document.createTextNode(parts.slice(1).join("___") || ""));
   const choicesWrap = box.querySelector("#today-syn-choices");
+  const checkBtn = box.querySelector("#today-syn-check");
+  const submitSyn = () => {
+    if (!inp.value.trim()) {
+      showTodayStatus("Впиши синонім або обери варіант.");
+      return;
+    }
+    const ok = normAnswer(inp.value) === normAnswer(item.answer || "");
+    submitExerciseAnswer(step, ok, today.usedHint, checkBtn);
+  };
+  if (window.DuApp.createUmlautBar && choicesWrap) {
+    choicesWrap.insertAdjacentElement("beforebegin", window.DuApp.createUmlautBar(inp));
+  }
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      submitSyn();
+    }
+  });
   const options = Array.isArray(item.options) ? item.options : [];
   const shuffled = window.DuApp.deterministicShuffle
     ? window.DuApp.deterministicShuffle(options, item.id || item.prompt_de || "")
@@ -2877,14 +2934,7 @@ function renderSynonymNuanceStep(box, step, focus = false) {
     });
     choicesWrap.appendChild(btn);
   });
-  box.querySelector("#today-syn-check")?.addEventListener("click", (e) => {
-    if (!inp.value.trim()) {
-      showTodayStatus("Впиши синонім або обери варіант.");
-      return;
-    }
-    const ok = normAnswer(inp.value) === normAnswer(item.answer || "");
-    submitExerciseAnswer(step, ok, today.usedHint, e.currentTarget);
-  });
+  checkBtn?.addEventListener("click", submitSyn);
   box.querySelector("#today-syn-show")?.addEventListener("click", (e) => {
     submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
   });
@@ -3018,11 +3068,20 @@ function renderDoneExerciseStep(box, step, focus = false) {
     (item.de_template ? String(item.de_template).replace(/___/g, item.answer || "") : "");
   const note = item.note || (Array.isArray(item.notes) ? item.notes.slice(0, 2).join(" ") : "");
   const nextLabel = step._result?.next_review_label || "";
+  const skDiff = step._skeletonDiff;
+  const skDiffHtml =
+    skDiff && skDiff.hasDraft && !skDiff.exact && !revealed
+      ? `<div style="margin-top:6px;">Твій варіант: ${skDiff.diffsHtml}</div>` +
+        (skDiff.mismatchWords?.length
+          ? `<div style="margin-top:4px; font-size:13px;">Розбіжності: ${escapeHtml(skDiff.mismatchWords.join("; "))}</div>`
+          : "")
+      : "";
   box.innerHTML = `
     <div class="today-step-card">
       ${todayMetaHtml(step)}
       <div class="today-feedback ${cls}">
         <strong>${escapeHtml(title)}</strong>
+        ${skDiffHtml}
         ${expected ? `<div style="margin-top:6px;">Відповідь: <strong>${escapeHtml(expected)}</strong></div>` : ""}
         ${
           fullDe
