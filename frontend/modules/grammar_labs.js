@@ -27,6 +27,7 @@ window.DuApp = window.DuApp || {};
     detailReqId: 0,
     smart: true,
     inited: false,
+    canAdvanceOnEnter: false,
   };
 
   function statusBadgeHtml(prog) {
@@ -63,6 +64,17 @@ window.DuApp = window.DuApp || {};
           loadModuleDetail(gl.activeSlug);
         });
       }
+      document.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+        const glView = document.getElementById("grammar-labs-view");
+        if (!glView || glView.classList.contains("hidden")) return;
+        if (!gl.canAdvanceOnEnter) return;
+        if (e.target && e.target.tagName === "TEXTAREA") return;
+        e.preventDefault();
+        gl.canAdvanceOnEnter = false;
+        const nextBtn = document.getElementById("gl-next");
+        if (nextBtn && !nextBtn.disabled) nextBtn.click();
+      });
     }
     try {
       const res = await fetch("/api/grammar/modules");
@@ -188,6 +200,7 @@ window.DuApp = window.DuApp || {};
   }
 
   function renderCurrentDrill() {
+    gl.canAdvanceOnEnter = false;
     const stage = document.getElementById("gl-stage");
     if (!stage || !gl.detail) return;
     const sub = (gl.detail.sub_exercises || [])[gl.activeSubIdx];
@@ -293,6 +306,7 @@ window.DuApp = window.DuApp || {};
         solved = true;
         if (checkBtn) checkBtn.disabled = true;
         if (showBtn) showBtn.disabled = true;
+        if (ok) gl.canAdvanceOnEnter = true;
         manualInp.value = item.answer;
         choicesBox.querySelectorAll(".wb-choice-chip").forEach((b) => {
           b.disabled = true;
@@ -303,7 +317,7 @@ window.DuApp = window.DuApp || {};
         });
         const spokenFull = buildFullSentence();
         fb.innerHTML = `
-          <div><strong id="gl-feedback-headline">${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong></div>
+          <div><strong id="gl-feedback-headline">${ok ? "✅ Правильно!" : `👁 Еталон: ${esc(item.answer)}`}</strong>${ok ? ` <span class="panel-hint">(Enter → далі)</span>` : ""}</div>
           <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="audio-chip" id="gl-speak-ans" title="Озвучити речення">🔊</button>
             <strong>${esc(spokenFull)}</strong>
@@ -416,7 +430,17 @@ window.DuApp = window.DuApp || {};
     stage.querySelector("#gl-check-btn").addEventListener("click", () => evaluate(manualInp.value, null, false));
     stage.querySelector("#gl-show-btn").addEventListener("click", () => evaluate("", null, true));
     manualInp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") evaluate(manualInp.value, null, false);
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (solved && gl.canAdvanceOnEnter) {
+          gl.canAdvanceOnEnter = false;
+          const nextBtn = stage.querySelector("#gl-next");
+          if (nextBtn && !nextBtn.disabled) nextBtn.click();
+        } else {
+          evaluate(manualInp.value, null, false);
+        }
+      }
     });
     stage.querySelector("#gl-prev").addEventListener("click", () => {
       if (idx <= 0) return;

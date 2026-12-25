@@ -496,6 +496,96 @@ def _build_smart_chunks(de_text: str) -> list[str]:
     return chunks
 
 
+def _build_word_tiles(de_text: str, tokens: list[dict[str, Any]]) -> list[str]:
+    """
+    Розбиває речення для вправи «5 · Конструктор» на окремі слова (без склеювання пар)
+    і переводить перше слово речення в нижній регістр (якщо це не іменник),
+    щоб велика літера на початку не була підказкою.
+    """
+    words = [w for w in de_text.strip().split() if w]
+    if not words:
+        return []
+    noun_words = {
+        str(t.get("word") or "").strip(",.;:!?")
+        for t in (tokens or [])
+        if str(t.get("pos") or "").startswith("noun")
+    }
+    first_clean = words[0].strip(",.;:!?")
+    if first_clean and first_clean not in noun_words and words[0][0].isupper():
+        words[0] = words[0][0].lower() + words[0][1:]
+    return words
+
+
+def _load_user_vocab_forms() -> tuple[set[str], set[str]]:
+    """
+    Завантажує з таблиці words усі чисті леми/форми слів словника користувача
+    (окремо повертає набір займенникових/артиклевих форм із словника pronouns/words
+    та загальний набір усіх слів/форм словника).
+    """
+    import json
+
+    vocab_forms: set[str] = set()
+    pronoun_forms: set[str] = set()
+    try:
+        with closing(get_connection()) as conn:
+            rows = conn.execute(
+                "SELECT lemma, spoken_lemma, pos, plural, morphology_json FROM words"
+            ).fetchall()
+    except Exception:
+        return vocab_forms, pronoun_forms
+
+    skip_aux = {"hat", "ist", "sind", "war", "sich", "etwas", "jemanden", "jemandem", "akk", "dat", "gen"}
+    for r in rows:
+        pos = str(r["pos"] or "")
+        for raw in (r["lemma"], r["spoken_lemma"], r["plural"]):
+            if not raw:
+                continue
+            cleaned = re.sub(r"\(.*?\)", " ", str(raw))
+            cleaned = re.sub(r"\+\s*(Akk|Dat|Gen)\.?.*", " ", cleaned, flags=re.IGNORECASE)
+            for tok in re.findall(r"[A-Za-zÄÖÜäöüß]+", cleaned):
+                low = tok.lower()
+                if len(low) >= 2 and low not in skip_aux:
+                    vocab_forms.add(low)
+                    if pos == "pronoun":
+                        pronoun_forms.add(low)
+        try:
+            morph = json.loads(r["morphology_json"] or "{}")
+        except Exception:
+            morph = {}
+        for mkey in ("praesens_er", "praeteritum", "perfekt", "plural", "forms"):
+            mval = str(morph.get(mkey) or "")
+            if not mval:
+                continue
+            for tok in re.findall(r"[A-Za-zÄÖÜäöüß]+", mval):
+                low = tok.lower()
+                if len(low) >= 2 and low not in skip_aux:
+                    vocab_forms.add(low)
+                    if pos == "pronoun":
+                        pronoun_forms.add(low)
+    return vocab_forms, pronoun_forms
+
+
+def _token_in_user_vocab(tok: dict[str, Any], vocab_forms: set[str], card_headword: str) -> bool:
+    """Перевіряє, чи токен належить до слів словника користувача або до самого цільового слова картки."""
+    if not vocab_forms:
+        return True
+    candidates = [
+        str(tok.get("word") or ""),
+        str(tok.get("lemma") or ""),
+        str((tok.get("popup") or {}).get("infinitive") or ""),
+        str((tok.get("popup") or {}).get("singular_nom") or ""),
+    ]
+    card_bare = normalize_lemma(card_headword).lower()
+    for c in candidates:
+        for part in re.findall(r"[A-Za-zÄÖÜäöüß]+", c):
+            low = part.lower()
+            if low in vocab_forms or (card_bare and (low == card_bare or card_bare in low)):
+                return True
+            if len(low) >= 5 and low[:-1] in vocab_forms:
+                return True
+    return False
+
+
 def build_context_exercises(
     category: Optional[str] = None,
     ladder: bool = False,
@@ -503,6 +593,12 @@ def build_context_exercises(
 ) -> dict[str, Any]:
     cards = get_all_cards(category=category if category and category != "all" else None)
     pairs = _order_cards(cards, ladder=ladder)
+    vocab_forms, pronoun_forms = _load_user_vocab_forms()
+    # Базові відмінкові форми артиклів/займенників — дозволяємо в Cloze ТІЛЬКИ якщо вони є у словнику користувача
+    allowed_case_forms = (
+        {"meinen", "deinen", "keinen", "einen", "dem", "den", "mir", "dich", "unseren", "seinem", "uns", "dir", "ihm"}
+        & (pronoun_forms | vocab_forms | {"dem", "den", "einen", "keinen"})
+    )
 
     cloze_grammar: list[dict[str, Any]] = []
     cloze_audio: list[dict[str, Any]] = []
@@ -519,21 +615,25 @@ def build_context_exercises(
         words_raw = de.split()
         tag = (sent.get("grammar_tags") or [card["category"]])[0]
 
-        # 1. Smart Cloze: Граматика і форми (шукаємо змінений артикль/займенник або дієслово)
+        # 1. Smart Cloze: Граматика і форми — маскуємо ВИКЛЮЧНО слова зі словника користувача або цільової картки
         target_word = ""
         hint = ""
         for raw_w in words_raw:
             clean_w = raw_w.strip(",.?!;")
-            if clean_w.lower() in {"meinen", "deinen", "keinen", "einen", "dem", "den", "mir", "dich", "darauf", "unseren", "seinem"}:
+            if clean_w.lower() in allowed_case_forms:
                 target_word = clean_w
                 hint = "Артикль / займенник у потрібному відмінку"
                 break
         if not target_word:
-            verb_tok = next((t for t in tokens if t.get("pos") == "verb"), None)
+            vocab_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms, card["headword"])]
+            verb_tok = next((t for t in vocab_tokens if t.get("pos") == "verb"), None)
             if verb_tok:
                 target_word = verb_tok["word"]
                 inf = (verb_tok.get("popup") or {}).get("infinitive") or verb_tok["word"]
                 hint = f"Дієслово: {inf}"
+            elif vocab_tokens:
+                target_word = vocab_tokens[0]["word"]
+                hint = f"Форма слова ({card['headword']})"
             elif tokens:
                 target_word = tokens[0]["word"]
                 hint = f"Форма слова ({card['headword']})"
@@ -557,10 +657,11 @@ def build_context_exercises(
                     "notes": sent.get("complexity_notes", []),
                 })
 
-        # 2. Smart Cloze: Аудіо-Cloze (ховає ключовий токен картки для сприйняття на слух)
+        # 2. Smart Cloze: Аудіо-Cloze (ховає ключовий токен картки зі словника для сприйняття на слух)
+        vocab_audio_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms, card["headword"])] or tokens
         focus_tok = next(
-            (t for t in tokens if t.get("pos", "").startswith("noun") or t.get("pos") == "verb"),
-            tokens[0] if tokens else None,
+            (t for t in vocab_audio_tokens if t.get("pos", "").startswith("noun") or t.get("pos") == "verb"),
+            vocab_audio_tokens[0] if vocab_audio_tokens else None,
         )
         audio_target = focus_tok["word"] if focus_tok else (words_raw[-1].strip(",.?!") if words_raw else "")
         if audio_target and audio_target in de:
@@ -580,12 +681,12 @@ def build_context_exercises(
                     "grammar_tag": tag,
                 })
 
-        # 3. Конструктор порядку слів (Satzklammer) — відділяємо фінальний знак (. ? !) від останнього слова
+        # 3. Конструктор порядку слів (Satzklammer) — по одному слову, без склеювання і з малою першою літерою
         end_punct_match = re.search(r"([.?!]+)$", de.strip())
         end_punct = end_punct_match.group(1) if end_punct_match else ""
         de_no_end_punct = de.strip()[: -len(end_punct)].rstrip() if end_punct else de.strip()
 
-        chunks = _build_smart_chunks(de_no_end_punct)
+        chunks = _build_word_tiles(de_no_end_punct, tokens)
         if len(chunks) >= 3:
             order_full.append({
                 "id": f"ord_{sent['id']}",

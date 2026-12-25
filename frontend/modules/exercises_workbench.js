@@ -9,7 +9,7 @@ window.DuApp = window.DuApp || {};
     { key: "cloze_audio", label: "2 · Аудіо-Cloze", desc: "Прослухай речення і впиши на слух пропущену форму ключового слова." },
     { key: "cloze_collocation", label: "3 · Колокації", desc: "Стійкі пари іменник + дієслово (einen Fehler machen, Pech haben, Bescheid sagen...)." },
     { key: "triple_context", label: "4 · Вгадай за 3 реченнями", desc: "Усі 3 речення без перекладу з прихованим словом у різних формах — виведи слово з контексту!" },
-    { key: "order_full", label: "5 · Конструктор Satzklammer", desc: "Збери німецьке речення зі смислових блоків (слідкуй за 2-м місцем і рамкою в кінці)." },
+    { key: "order_full", label: "5 · Конструктор Satzklammer", desc: "Збери німецьке речення з окремих слів (перше слово з малої літери, без підказок)." },
     { key: "order_clause", label: "6 · Хвіст після сполучника", desc: "Перша частина й сполучник (weil, damit, obwohl, dass, wenn) вже є — збери другу частину!" },
     { key: "vanishing", label: "7 · Розчинення речення", desc: "4 кроки запам'ятовування конструкції: Повне → Без рамки → Якорі → По пам'яті." },
     { key: "skeleton", label: "8 · Кістяк речення", desc: "Переклад з української за допомогою словникових початкових форм (усно або чернеткою)." },
@@ -80,38 +80,70 @@ window.DuApp = window.DuApp || {};
       return;
     }
 
+    const SILENCE_TIMEOUT_MS = 4500;
     let recognition = null;
     let listening = false;
+    let silenceTimer = null;
     const defaultLabel = btn.textContent;
+
+    const clearSilenceTimer = () => {
+      if (silenceTimer) {
+        clearTimeout(silenceTimer);
+        silenceTimer = null;
+      }
+    };
+
+    const armSilenceTimer = () => {
+      clearSilenceTimer();
+      silenceTimer = setTimeout(() => {
+        if (listening && recognition) {
+          try { recognition.stop(); } catch (_) {}
+        }
+      }, SILENCE_TIMEOUT_MS);
+    };
 
     btn.addEventListener("click", () => {
       if (listening && recognition) {
-        recognition.stop();
+        clearSilenceTimer();
+        try { recognition.stop(); } catch (_) {}
         return;
       }
       recognition = new SpeechRec();
       recognition.lang = "de-DE";
       recognition.interimResults = true;
-      recognition.continuous = false;
+      recognition.continuous = true;
       const baseText = targetTextarea.value.trim();
+      let finalTranscript = "";
       listening = true;
       btn.textContent = "⏹ Слухаю німецьку... (натисни щоб зупинити)";
       btn.classList.add("btn-primary", "mic-listening");
       btn.classList.remove("btn-secondary");
       if (statusEl) {
-        statusEl.textContent = "🎙 Говори німецькою в мікрофон...";
+        statusEl.textContent = "🎙 Говори німецькою (можна робити паузи до 4.5 сек, або зупини вручну)...";
         statusEl.classList.remove("hidden");
       }
+      armSilenceTimer();
 
       recognition.onresult = (event) => {
-        let transcript = "";
+        armSilenceTimer();
+        let interim = "";
+        let rebuiltFinal = "";
         for (let i = 0; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
+          const chunk = event.results[i][0].transcript;
+          if (event.results[i].isFinal) {
+            rebuiltFinal += (rebuiltFinal ? " " : "") + chunk.trim();
+          } else {
+            interim += chunk;
+          }
         }
-        const spoken = transcript.trim();
-        targetTextarea.value = baseText && spoken ? `${baseText} ${spoken}` : (spoken || baseText);
+        finalTranscript = rebuiltFinal.trim();
+        const combined = `${finalTranscript}${interim ? ` ${interim.trim()}` : ""}`.trim();
+        targetTextarea.value = baseText && combined ? `${baseText} ${combined}` : (combined || baseText);
       };
+      recognition.onspeechstart = () => armSilenceTimer();
       recognition.onerror = (event) => {
+        if (event.error === "no-speech" && listening) return;
+        clearSilenceTimer();
         if (statusEl) {
           statusEl.textContent =
             event.error === "not-allowed"
@@ -121,17 +153,52 @@ window.DuApp = window.DuApp || {};
         }
       };
       recognition.onend = () => {
+        clearSilenceTimer();
         listening = false;
         btn.textContent = defaultLabel;
         btn.classList.remove("btn-primary", "mic-listening");
         btn.classList.add("btn-secondary");
         if (statusEl && targetTextarea.value.trim()) {
-          statusEl.textContent = "✅ Розпізнано! Тепер можеш звірити з еталоном.";
+          statusEl.textContent = "🎙 Запис зупинено (це лише розпізнаний текст, ще не перевірка). Натисни «Перевірити й відкрити еталон».";
           statusEl.classList.remove("hidden");
         }
       };
       recognition.start();
     });
+  }
+
+  function compareGermanDraft(draftText, expectedText) {
+    const tokenize = (s) =>
+      String(s ?? "")
+        .replace(/[.,!?;:„"«»()—–-]/g, " ")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
+    const got = tokenize(draftText);
+    const exp = tokenize(expectedText);
+    if (!got.length) return { hasDraft: false, exact: false, diffsHtml: "", mismatchWords: [] };
+    const exact =
+      got.length === exp.length &&
+      got.every((w, i) => w.toLowerCase() === exp[i].toLowerCase());
+    if (exact) {
+      return { hasDraft: true, exact: true, diffsHtml: esc(draftText.trim()), mismatchWords: [] };
+    }
+    const mismatchWords = [];
+    const highlighted = got
+      .map((w, i) => {
+        const expW = exp[i];
+        const ok = expW && w.toLowerCase() === expW.toLowerCase();
+        if (!ok) {
+          mismatchWords.push(expW ? `«${w}» замість «${expW}»` : `зайве «${w}»`);
+          return `<span style="color:#b42318; text-decoration:line-through; font-weight:700;">${esc(w)}</span>`;
+        }
+        return `<span style="color:#166534;">${esc(w)}</span>`;
+      })
+      .join(" ");
+    if (exp.length > got.length) {
+      mismatchWords.push(`бракує: «${exp.slice(got.length).join(" ")}»`);
+    }
+    return { hasDraft: true, exact: false, diffsHtml: highlighted, mismatchWords };
   }
 
   function loadRatings() {
@@ -187,6 +254,7 @@ window.DuApp = window.DuApp || {};
     storyMode: "read", // "read" | "cloze"
     orderPicked: [],
     loadReqId: 0,
+    canAdvanceOnEnter: false,
   };
 
   function statusBadgeHtml(prog) {
@@ -542,6 +610,7 @@ window.DuApp = window.DuApp || {};
   }
 
   function renderActiveExercise() {
+    wb.canAdvanceOnEnter = false;
     const stage = document.getElementById("wb-stage");
     if (!stage) return;
     stage.innerHTML = "";
@@ -735,16 +804,18 @@ window.DuApp = window.DuApp || {};
         solved = true;
         checkBtn.disabled = true;
         if (showAnsBtn) showAnsBtn.disabled = true;
+        if (ok) wb.canAdvanceOnEnter = true;
         const fullDe = item.full_de || item.de_template.replace("___", item.answer);
         const extraNote = item.note || (item.notes || []).join(" ");
         inp.value = item.answer;
+        const enterHint = ok ? ` <span class="panel-hint">(Enter → далі)</span>` : "";
         const headline = isCleanPass
           ? "✅ Правильно!"
           : hintUsedForOk
             ? "🟡 З підказкою — не зараховано, повторимо завтра:"
             : "👁 Еталон:";
         feedback.innerHTML = `
-          <div><strong id="wb-cloze-headline">${headline}</strong></div>
+          <div><strong id="wb-cloze-headline">${headline}</strong>${enterHint}</div>
           <div style="margin-top:4px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <button type="button" class="audio-chip" id="wb-cloze-speak" title="Озвучити речення">🔊</button>
             <strong>${esc(fullDe)}</strong>
@@ -791,7 +862,16 @@ window.DuApp = window.DuApp || {};
 
     checkBtn.addEventListener("click", () => check(false));
     inp.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") check(false);
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (solved && wb.canAdvanceOnEnter) {
+          wb.canAdvanceOnEnter = false;
+          stepItem(1);
+        } else {
+          check(false);
+        }
+      }
     });
     const hintBtn = actions.querySelector("#wb-hint-letter");
     if (hintBtn) {
@@ -883,11 +963,12 @@ window.DuApp = window.DuApp || {};
       solved = true;
       tcCheckBtn.disabled = true;
       tcRevealBtn.disabled = true;
+      if (ok) wb.canAdvanceOnEnter = true;
       if (reveal) inp.value = item.answer_headword;
       fb.innerHTML = `
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <button type="button" class="audio-chip" id="tc-speak-ans" title="Озвучити слово">🔊</button>
-          <strong>${ok ? "✅ Точно!" : "🔑 Слово:"} ${esc(item.answer_headword)} — ${esc(item.translation)}</strong>
+          <strong>${ok ? "✅ Точно!" : "🔑 Слово:"} ${esc(item.answer_headword)} — ${esc(item.translation)}</strong>${ok ? ` <span class="panel-hint">(Enter → далі)</span>` : ""}
         </div>
         <div style="margin-top:6px;">Форми у цих 3 реченнях: <b>${esc(item.forms_found.join(" · "))}</b></div>
         <ul style="margin-top:8px; margin-left:18px;">
@@ -904,7 +985,18 @@ window.DuApp = window.DuApp || {};
     inp.addEventListener("input", () => inp.classList.remove("wb-input-ok", "wb-input-err"));
     actions.querySelector("#tc-check").addEventListener("click", () => verify(false));
     actions.querySelector("#tc-reveal").addEventListener("click", () => verify(true));
-    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") verify(false); });
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (solved && wb.canAdvanceOnEnter) {
+          wb.canAdvanceOnEnter = false;
+          stepItem(1);
+        } else {
+          verify(false);
+        }
+      }
+    });
     focusInputSafely(inp);
   }
 
@@ -943,7 +1035,9 @@ window.DuApp = window.DuApp || {};
     if (!wb.orderPicked.length) {
       const ph = document.createElement("span");
       ph.className = "panel-hint";
-      ph.textContent = "Клікайте на блоки нижче у правильному порядку...";
+      ph.textContent = isClauseTail
+        ? "Клікайте на блоки нижче у правильному порядку..."
+        : "Клікайте на слова нижче у правильному порядку...";
       dropZone.appendChild(ph);
     } else {
       wb.orderPicked.forEach((pickedObj, pIdx) => {
@@ -1048,9 +1142,10 @@ window.DuApp = window.DuApp || {};
 
       solved = true;
       ordCheckBtn.disabled = true;
+      if (ok) wb.canAdvanceOnEnter = true;
 
       fb.innerHTML = `
-        <div><strong>${ok ? "✅ Бездоганний порядок слів!" : "👁 Еталон порядку:"}</strong></div>
+        <div><strong>${ok ? "✅ Бездоганний порядок слів!" : "👁 Еталон порядку:"}</strong>${ok ? ` <span class="panel-hint">(Enter → далі)</span>` : ""}</div>
         <div style="margin-top:4px; font-size:17px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <button type="button" class="audio-chip" id="ord-speak-ans" title="Озвучити речення">🔊</button>
           <strong>${esc(item.full_de)}</strong>
@@ -1151,14 +1246,15 @@ window.DuApp = window.DuApp || {};
         <div class="wb-skeleton-words">${esc(item.skeleton_hint)}</div>
       </div>
       <div class="form-row">
-        <textarea id="sk-draft" class="control-textarea" rows="2" placeholder="Натисни «🎤 Сказати вголос» або напиши свій варіант перед відкриттям еталона..."></textarea>
+        <textarea id="sk-draft" class="control-textarea" rows="2" placeholder="Натисни «🎤 Сказати вголос» або напиши свій варіант перед перевіркою..."></textarea>
         <div id="sk-mic-status" class="panel-hint hidden" style="margin-top:4px;"></div>
       </div>
       <div class="form-actions">
         <button type="button" class="btn-secondary" id="sk-mic-btn">🎤 Сказати вголос (DE)</button>
-        <button type="button" class="btn-primary" id="sk-reveal">👁 Відкрити еталон</button>
+        <button type="button" class="btn-primary" id="sk-reveal">👁 Перевірити й відкрити еталон</button>
       </div>
       <div id="sk-answer-wrap" class="hidden">
+        <div id="sk-compare-box" class="status-box hidden" style="margin-bottom:8px;"></div>
         <div class="status-box" id="sk-sent-mount"></div>
         <div class="form-actions" style="margin-top:10px;">
           <button type="button" class="btn-secondary" id="sk-speak-btn">🔊 Озвучити еталон</button>
@@ -1168,15 +1264,43 @@ window.DuApp = window.DuApp || {};
       </div>
     `;
 
+    const draftEl = body.querySelector("#sk-draft");
     bindGermanMicButton(
       body.querySelector("#sk-mic-btn"),
-      body.querySelector("#sk-draft"),
+      draftEl,
       body.querySelector("#sk-mic-status")
     );
+
+    const skErrBtn = body.querySelector("#sk-rate-err");
+    const skOkBtn = body.querySelector("#sk-rate-ok");
 
     body.querySelector("#sk-reveal").addEventListener("click", () => {
       const wrap = body.querySelector("#sk-answer-wrap");
       wrap.classList.remove("hidden");
+
+      const cmpBox = body.querySelector("#sk-compare-box");
+      const cmp = compareGermanDraft(draftEl?.value || "", item.full_de);
+      if (cmp.hasDraft) {
+        cmpBox.classList.remove("hidden");
+        if (cmp.exact) {
+          cmpBox.className = "status-box";
+          cmpBox.innerHTML = `<div><strong>✅ Твій варіант повністю збігається з еталоном!</strong></div>`;
+          skOkBtn.className = "btn-primary";
+          skErrBtn.className = "btn-secondary";
+        } else {
+          cmpBox.className = "status-box error";
+          cmpBox.innerHTML = `
+            <div><strong>❌ Знайдено відмінності від еталона:</strong></div>
+            <div style="margin-top:4px; font-size:15px;">Твій варіант: ${cmp.diffsHtml}</div>
+            ${cmp.mismatchWords.length ? `<div style="margin-top:4px; font-size:13px;">Розбіжності: ${esc(cmp.mismatchWords.join("; "))}</div>` : ""}
+          `;
+          skErrBtn.className = "btn-primary";
+          skOkBtn.className = "btn-secondary";
+        }
+      } else {
+        cmpBox.classList.add("hidden");
+      }
+
       const mount = body.querySelector("#sk-sent-mount");
       mount.innerHTML = `<div class="sentence-de" id="sk-interactive-de"></div>`;
       window.DuApp.renderInteractiveSentence(
@@ -1191,8 +1315,6 @@ window.DuApp = window.DuApp || {};
     body.querySelector("#sk-speak-btn").addEventListener("click", () => {
       window.DuApp.playUrlOrTts(item.audio_de_normal, item.full_de, "de", false);
     });
-    const skErrBtn = body.querySelector("#sk-rate-err");
-    const skOkBtn = body.querySelector("#sk-rate-ok");
     const skRate = async (btn, other, ok) => {
       if (btn.disabled) return;
       btn.disabled = true;
@@ -1357,7 +1479,13 @@ window.DuApp = window.DuApp || {};
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            verify(false);
+            e.stopPropagation();
+            if (solved && wb.canAdvanceOnEnter) {
+              wb.canAdvanceOnEnter = false;
+              stepItem(1);
+            } else {
+              verify(false);
+            }
           }
         });
         inputs.push(inp);
@@ -1427,6 +1555,7 @@ window.DuApp = window.DuApp || {};
       solved = true;
       rmxCheckBtn.disabled = true;
       rmxShowBtn.disabled = true;
+      if (allOk) wb.canAdvanceOnEnter = true;
 
       fb.innerHTML = `
         <div><strong>${allOk ? "✅ Чудова трансформація!" : "👁 Еталон перебудови:"}</strong></div>
@@ -1582,6 +1711,7 @@ window.DuApp = window.DuApp || {};
       solved = true;
       mpCheckBtn.disabled = true;
       mpShowBtn.disabled = true;
+      if (allOk) wb.canAdvanceOnEnter = true;
 
       fb.innerHTML = `
         <div><strong>${allOk ? "✅ Обидва речення правильні!" : "👁 Еталон контрасту:"}</strong></div>
@@ -1739,12 +1869,13 @@ window.DuApp = window.DuApp || {};
           solved = true;
           checkBtn.disabled = true;
           showBtn.disabled = true;
+          wb.canAdvanceOnEnter = true;
         }
         fb.classList.remove("hidden");
         fb.className = `status-box ${allOk ? "" : "error"}`;
         fb.textContent =
           allOk
-            ? `✅ Усі ${inputs.length} слів у сюжеті правильні!`
+            ? `✅ Усі ${inputs.length} слів у сюжеті правильні! (Enter → далі)`
             : `Результат: ${correct} із ${inputs.length} слів правильно. Виправ підсвічені червоним або натисни «Показати відповідь».`;
       };
 
@@ -1752,7 +1883,13 @@ window.DuApp = window.DuApp || {};
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
             e.preventDefault();
-            checkStory();
+            e.stopPropagation();
+            if (solved && wb.canAdvanceOnEnter) {
+              wb.canAdvanceOnEnter = false;
+              stepItem(1);
+            } else {
+              checkStory();
+            }
           }
         });
       });
@@ -1788,92 +1925,184 @@ window.DuApp = window.DuApp || {};
     }
   }
 
-  // 14. Синоніми та відтінки значення (Ding / Sache / Gegenstand / Objekt тощо)
+  // 14. Синоніми та відтінки значення — уніфікований інтерфейс, як у 1–3 Cloze
   function renderSynonymNuance(body, item) {
-    const card = document.createElement("div");
-    card.className = "wb-syn-card";
-    card.innerHTML = `
-      <div class="wb-syn-cluster">🎨 Кластер: <strong>${esc(item.cluster_title)}</strong></div>
-      <div class="wb-syn-hint">💡 Контекст: ${esc(item.context_hint)}</div>
-      <div class="wb-prompt-de" style="margin-top:10px;">${esc(item.prompt_de)}</div>
-      <div class="sentence-uk" style="margin-top:4px;">${esc(item.uk)}</div>
-    `;
-    body.appendChild(card);
+    const parts = String(item.prompt_de || "").split(/\[\s*___\s*\]|___/);
+    const sentBox = document.createElement("div");
+    sentBox.className = "wb-prompt-sentence";
+    sentBox.appendChild(document.createTextNode(parts[0] || ""));
 
-    const optsRow = document.createElement("div");
-    optsRow.className = "wb-options-row";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.className = "wb-inline-input";
+    inp.placeholder = "...";
+    inp.autocomplete = "off";
+    sizeBlankInput(inp, item.answer);
+    inp.addEventListener("input", () => {
+      inp.classList.remove("wb-input-ok", "wb-input-err");
+    });
+    sentBox.appendChild(inp);
+    sentBox.appendChild(document.createTextNode(parts.slice(1).join("___") || ""));
+    body.appendChild(sentBox);
+
+    const ukEl = document.createElement("div");
+    ukEl.className = "sentence-uk";
+    ukEl.innerHTML = `${esc(item.uk)} <span class="vdb-form-chip">${esc(item.cluster_title)}</span>`;
+    body.appendChild(ukEl);
+
+    if (item.context_hint) {
+      const ctxEl = document.createElement("div");
+      ctxEl.className = "panel-hint";
+      ctxEl.style.marginTop = "4px";
+      ctxEl.textContent = `💡 Контекст: ${item.context_hint}`;
+      body.appendChild(ctxEl);
+    }
+
+    const choicesWrap = document.createElement("div");
+    choicesWrap.className = "wb-choices-row";
+    const shuffledOptions = deterministicShuffle(item.options || [], item.id || item.prompt_de);
+
+    const actions = document.createElement("div");
+    actions.className = "form-actions";
+    actions.innerHTML = `
+      <button type="button" class="btn-primary" id="wb-syn-check">Перевірити</button>
+      <button type="button" class="btn-secondary" id="wb-syn-show">Показати відповідь</button>
+    `;
+
     const fb = document.createElement("div");
     fb.className = "status-box hidden";
     const nuanceBox = document.createElement("div");
     nuanceBox.className = "wb-nuance-table hidden";
 
-    const shuffledOptions = deterministicShuffle(item.options || [], item.id || item.prompt_de);
+    const checkBtn = actions.querySelector("#wb-syn-check");
+    const showBtn = actions.querySelector("#wb-syn-show");
     let synErrorLogged = false;
     let synLastStatus = "";
     let synSolved = false;
+
+    const evaluateSyn = (revealOnly = false, clickedChip = null) => {
+      if (synSolved && !revealOnly) return;
+      const ok = !revealOnly && norm(inp.value) === norm(item.answer);
+      const nextStatus = ok && !revealOnly ? "passed" : "failed";
+
+      inp.classList.toggle("wb-input-ok", ok && !revealOnly);
+      inp.classList.toggle("wb-input-revealed", revealOnly);
+      inp.classList.toggle("wb-input-err", !ok && !revealOnly);
+
+      if (clickedChip && !ok && !revealOnly) {
+        clickedChip.classList.add("wb-input-err");
+      }
+
+      if (!synErrorLogged || synLastStatus !== nextStatus) {
+        const send = async () => {
+          const logErr = !synErrorLogged;
+          const saved = await logAttempt(
+            "synonyms_nuance",
+            ok,
+            item.answer,
+            `Синоніми: ${item.cluster_title}`,
+            item,
+            revealOnly,
+            logErr,
+            { sameScreenRetry: !logErr && ok && !revealOnly }
+          );
+          if (saved) {
+            synErrorLogged = true;
+            synLastStatus = nextStatus;
+            const hl = fb.querySelector("#wb-syn-headline");
+            if (hl && saved.resolution_state === "fixed_same_screen") {
+              hl.textContent = "✔ Виправлено! Перевіримо ще раз без підказок пізніше:";
+            }
+          } else {
+            appendSaveRetryBanner(fb, send);
+          }
+          return Boolean(saved);
+        };
+        send();
+      }
+
+      fb.classList.remove("hidden");
+      fb.className = `status-box ${ok || revealOnly ? "" : "error"}`;
+
+      if (!ok && !revealOnly) {
+        fb.innerHTML = `<div><strong>❌ Не зовсім підходить у цьому контексті — обери інший синонім або впиши свій варіант.</strong></div>`;
+        return;
+      }
+
+      synSolved = true;
+      checkBtn.disabled = true;
+      showBtn.disabled = true;
+      inp.value = item.answer;
+      if (ok) wb.canAdvanceOnEnter = true;
+
+      choicesWrap.querySelectorAll(".wb-choice-chip").forEach((b) => {
+        b.disabled = true;
+        if (norm(b.textContent) === norm(item.answer)) {
+          b.classList.remove("wb-input-err");
+          b.classList.add(revealOnly ? "wb-input-revealed" : "wb-input-ok");
+        }
+      });
+
+      const enterHint = ok ? ` <span class="panel-hint">(Enter → далі)</span>` : "";
+      fb.innerHTML = `
+        <div><strong id="wb-syn-headline">${ok ? "✅ Точно в ціль!" : "👁 Еталон:"}</strong>${enterHint}</div>
+        <div style="margin-top:6px; font-size:16px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button type="button" class="audio-chip" id="wb-syn-speak" title="Озвучити речення">🔊</button>
+          <strong>${esc(item.full_de)}</strong>
+        </div>
+        <div style="margin-top:4px;">💡 ${esc(item.explanation)}</div>
+      `;
+      fb.querySelector("#wb-syn-speak")?.addEventListener("click", () => {
+        window.DuApp.playSingleTTS(item.full_de, "de", false, false);
+      });
+      if (isAutoSpeakEnabled()) {
+        window.DuApp.playSingleTTS(item.full_de, "de", false, false);
+      }
+
+      if (item.nuances && item.nuances.length) {
+        nuanceBox.innerHTML = `
+          <div class="wb-nuance-title">🔍 Різниця відтінків у цьому кластері:</div>
+          <ul class="complexity-list">
+            ${item.nuances.map((n) => `<li><strong>${esc(n.word)}</strong> — ${esc(n.note)}</li>`).join("")}
+          </ul>
+        `;
+        nuanceBox.classList.remove("hidden");
+      }
+    };
+
     shuffledOptions.forEach((opt) => {
       const btn = document.createElement("button");
       btn.type = "button";
-      btn.className = "btn-secondary wb-opt-btn";
+      btn.className = "wb-choice-chip";
       btn.textContent = opt;
       btn.addEventListener("click", () => {
         if (synSolved) return;
-        const ok = norm(opt) === norm(item.answer);
-        const nextStatus = ok ? "passed" : "failed";
-        if (!synErrorLogged || synLastStatus !== nextStatus) {
-          const send = async () => {
-            const saved = await logAttempt("synonyms_nuance", ok, item.answer, `Синоніми: ${item.cluster_title}`, item, false, !synErrorLogged);
-            if (saved) { synErrorLogged = true; synLastStatus = nextStatus; }
-            else appendSaveRetryBanner(fb, send);
-            return saved;
-          };
-          send();
-        }
-
-        if (!ok) {
-          btn.disabled = true;
-          btn.classList.add("wb-opt-wrong");
-          fb.className = "status-box error";
-          fb.innerHTML = `<div><strong>❌ Не зовсім підходить у цьому контексті — обери інший синонім.</strong></div>`;
-          fb.classList.remove("hidden");
-          return;
-        }
-
-        synSolved = true;
-        optsRow.querySelectorAll("button").forEach((b) => {
-          b.disabled = true;
-          if (norm(b.textContent) === norm(item.answer)) b.classList.add("wb-opt-correct");
-        });
-
-        fb.className = "status-box";
-        fb.innerHTML = `
-          <div>✅ Точно в ціль! ${esc(item.explanation)}</div>
-          <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button type="button" class="audio-chip" id="wb-syn-speak">🔊</button>
-            <strong>${esc(item.full_de)}</strong>
-          </div>
-        `;
-        fb.classList.remove("hidden");
-        fb.querySelector("#wb-syn-speak").addEventListener("click", () => {
-          window.DuApp.playSingleTTS(item.full_de, "de", false, false);
-        });
-
-        if (item.nuances && item.nuances.length) {
-          nuanceBox.innerHTML = `
-            <div class="wb-nuance-title">🔍 Різниця відтінків у цьому кластері:</div>
-            <ul class="complexity-list">
-              ${item.nuances.map((n) => `<li><strong>${esc(n.word)}</strong> — ${esc(n.note)}</li>`).join("")}
-            </ul>
-          `;
-          nuanceBox.classList.remove("hidden");
-        }
+        inp.value = opt;
+        evaluateSyn(false, btn);
       });
-      optsRow.appendChild(btn);
+      choicesWrap.appendChild(btn);
     });
 
-    body.appendChild(optsRow);
+    checkBtn.addEventListener("click", () => evaluateSyn(false));
+    showBtn.addEventListener("click", () => evaluateSyn(true));
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (synSolved && wb.canAdvanceOnEnter) {
+          wb.canAdvanceOnEnter = false;
+          stepItem(1);
+        } else {
+          evaluateSyn(false);
+        }
+      }
+    });
+
+    body.appendChild(choicesWrap);
+    body.appendChild(actions);
     body.appendChild(fb);
     body.appendChild(nuanceBox);
+    focusInputSafely(inp);
   }
 
   function initWorkbenchEvents() {
@@ -1911,6 +2140,18 @@ window.DuApp = window.DuApp || {};
         chk.checked = isAutoSpeakEnabled();
         chk.addEventListener("change", () => setAutoSpeakEnabled(chk.checked));
       }
+    });
+
+    // Повторний Enter після правильної відповіді одразу переходить до наступного речення
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      const wbView = document.getElementById("workbench-view");
+      if (!wbView || wbView.classList.contains("hidden")) return;
+      if (!wb.canAdvanceOnEnter) return;
+      if (e.target && e.target.tagName === "TEXTAREA") return;
+      e.preventDefault();
+      wb.canAdvanceOnEnter = false;
+      stepItem(1);
     });
   }
 

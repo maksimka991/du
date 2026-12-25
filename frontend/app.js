@@ -1518,26 +1518,64 @@ function startTodayRecognition(onResult, btn) {
     showTodayStatus("🎤 Мікрофон недоступний у цьому браузері — введи текст вручну.");
     return;
   }
-  stopTodaySpeech();
+  if (today.recognition) {
+    stopTodaySpeech();
+    return;
+  }
+  const SILENCE_TIMEOUT_MS = 4500;
+  let silenceTimer = null;
+  const clearTimer = () => {
+    if (silenceTimer) {
+      clearTimeout(silenceTimer);
+      silenceTimer = null;
+    }
+  };
+  const armTimer = (recRef) => {
+    clearTimer();
+    silenceTimer = setTimeout(() => {
+      if (today.recognition === recRef) {
+        try { recRef.stop(); } catch (_) {}
+      }
+    }, SILENCE_TIMEOUT_MS);
+  };
+
   const rec = new SR();
   rec.lang = "de-DE";
-  rec.interimResults = false;
+  rec.interimResults = true;
+  rec.continuous = true;
   rec.maxAlternatives = 1;
   rec.onresult = (ev) => {
-    const text = ev.results?.[0]?.[0]?.transcript || "";
+    armTimer(rec);
+    let finalStr = "";
+    let interimStr = "";
+    for (let i = 0; i < ev.results.length; i++) {
+      const part = ev.results[i][0].transcript;
+      if (ev.results[i].isFinal) finalStr += (finalStr ? " " : "") + part.trim();
+      else interimStr += part;
+    }
+    const text = `${finalStr}${interimStr ? ` ${interimStr.trim()}` : ""}`.trim();
     if (text) onResult(text);
   };
-  rec.onerror = () => showTodayStatus("🎤 Не вдалося розпізнати мову. Спробуй ще раз або введи текст вручну.");
+  rec.onspeechstart = () => armTimer(rec);
+  rec.onerror = (ev) => {
+    if (ev.error === "no-speech" && today.recognition === rec) return;
+    clearTimer();
+    showTodayStatus("🎤 Не вдалося розпізнати мову. Спробуй ще раз або введи текст вручну.");
+  };
   rec.onend = () => {
+    clearTimer();
     if (today.recognition === rec) today.recognition = null;
     btn?.classList.remove("listening");
+    showTodayStatus("🎙 Запис зупинено — перевір розпізнаний текст перед оцінкою.");
   };
   today.recognition = rec;
   btn?.classList.add("listening");
   try {
     rec.start();
-    showTodayStatus("🎤 Слухаю… скажи німецьке речення.");
+    armTimer(rec);
+    showTodayStatus("🎤 Слухаю… говори німецьке речення (пауза до 4.5 сек або натисни мікрофон ще раз).");
   } catch (_) {
+    clearTimer();
     btn?.classList.remove("listening");
   }
 }

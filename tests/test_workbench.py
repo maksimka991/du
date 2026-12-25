@@ -216,3 +216,25 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
                     )
                     total_checked += 1
         self.assertGreaterEqual(total_checked, 125)
+
+    def test_cloze_excludes_non_vocab_darauf_and_constructor_splits_individual_words(self):
+        self.client.post("/api/words/sync")
+        ex = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
+
+        # 1. Cloze: Граматика не може маскувати стороннє слово «darauf», якого немає в словнику
+        cg_answers = [it["answer"].lower() for it in ex["cloze_grammar"]]
+        self.assertTrue(cg_answers)
+        self.assertNotIn("darauf", cg_answers)
+
+        # 2. Конструктор (Ex 5): кожне слово окремо (без склеєних пар) і перше не-іменникове слово з малої літери
+        ord_items = ex["order_full"]
+        self.assertTrue(ord_items)
+        for it in ord_items:
+            chunks = it["chunks"]
+            self.assertGreaterEqual(len(chunks), 3)
+            for tile in chunks:
+                self.assertNotIn(" ", tile, f"Constructor tile should be a single word, got {tile!r}")
+            self.assertTrue(
+                chunks[0][0].islower(),
+                f"First word tile should be lowercase to avoid spoilers, got {chunks[0]!r} in {it['full_de']!r}",
+            )
