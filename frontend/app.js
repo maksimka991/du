@@ -1572,8 +1572,7 @@ function startTodayRecognition(onResult, btn) {
   btn?.classList.add("listening");
   try {
     rec.start();
-    armTimer(rec);
-    showTodayStatus("🎤 Слухаю… говори німецьке речення (пауза до 4.5 сек або натисни мікрофон ще раз).");
+    showTodayStatus("🎤 Слухаю… говори німецьке речення (після початку мовлення пауза до 4.5 сек або натисни мікрофон ще раз).");
   } catch (_) {
     clearTimer();
     btn?.classList.remove("listening");

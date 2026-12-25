@@ -509,6 +509,10 @@ def _build_word_tiles(de_text: str, tokens: list[dict[str, Any]]) -> list[str]:
     return words
 
 
+_VOCAB_ARTICLE_TOKENS = {"der", "die", "das"}
+_VOCAB_IGNORED_PARTS = {"sich"}
+
+
 def _load_user_vocab_forms() -> tuple[set[str], set[str]]:
     """
     Завантажує з таблиці words усі чисті леми/форми слів словника користувача
@@ -558,24 +562,30 @@ def _load_user_vocab_forms() -> tuple[set[str], set[str]]:
     return vocab_forms, pronoun_forms
 
 
-def _token_in_user_vocab(tok: dict[str, Any], vocab_forms: set[str], card_headword: str) -> bool:
-    """Перевіряє, чи токен належить до слів словника користувача або до самого цільового слова картки."""
+def _vocab_candidate_parts(raw: Any) -> list[str]:
+    text = str(raw or "").strip()
+    if not text:
+        return []
+    text = re.sub(r"\(.*?\)", " ", text)
+    text = re.sub(r"\+\s*(?:Akk|Dat|Gen)\.?.*$", " ", text, flags=re.IGNORECASE)
+    parts = [p.lower() for p in re.findall(r"[A-Za-zÄÖÜäöüß]+", text)]
+    return [p for p in parts if p not in _VOCAB_ARTICLE_TOKENS and p not in _VOCAB_IGNORED_PARTS]
+
+
+def _token_in_user_vocab(tok: dict[str, Any], vocab_forms: set[str]) -> bool:
+    """Строго: токен належить до словника, лише якщо його повна форма/лема/інфінітив є у словнику користувача."""
     if not vocab_forms:
-        return True
-    candidates = [
-        str(tok.get("word") or ""),
-        str(tok.get("lemma") or ""),
-        str((tok.get("popup") or {}).get("infinitive") or ""),
-        str((tok.get("popup") or {}).get("singular_nom") or ""),
-    ]
-    card_bare = normalize_lemma(card_headword).lower()
-    for c in candidates:
-        for part in re.findall(r"[A-Za-zÄÖÜäöüß]+", c):
-            low = part.lower()
-            if low in vocab_forms or (card_bare and (low == card_bare or card_bare in low)):
-                return True
-            if len(low) >= 5 and low[:-1] in vocab_forms:
-                return True
+        return False
+    popup = tok.get("popup") or {}
+    for raw in (
+        tok.get("word"),
+        tok.get("lemma"),
+        popup.get("infinitive"),
+        popup.get("singular_nom"),
+    ):
+        parts = _vocab_candidate_parts(raw)
+        if parts and all(p in vocab_forms for p in parts):
+            return True
     return False
 
 
@@ -590,7 +600,7 @@ def build_context_exercises(
     # Базові відмінкові форми артиклів/займенників — дозволяємо в Cloze ТІЛЬКИ якщо вони є у словнику користувача
     allowed_case_forms = (
         {"meinen", "deinen", "keinen", "einen", "dem", "den", "mir", "dich", "unseren", "seinem", "uns", "dir", "ihm"}
-        & (pronoun_forms | vocab_forms | {"dem", "den", "einen", "keinen"})
+        & (pronoun_forms | vocab_forms)
     )
 
     cloze_grammar: list[dict[str, Any]] = []
@@ -618,7 +628,7 @@ def build_context_exercises(
                 hint = "Артикль / займенник у потрібному відмінку"
                 break
         if not target_word:
-            vocab_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms, card["headword"])]
+            vocab_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms)]
             verb_tok = next((t for t in vocab_tokens if t.get("pos") == "verb"), None)
             if verb_tok:
                 target_word = verb_tok["word"]
@@ -626,9 +636,6 @@ def build_context_exercises(
                 hint = f"Дієслово: {inf}"
             elif vocab_tokens:
                 target_word = vocab_tokens[0]["word"]
-                hint = f"Форма слова ({card['headword']})"
-            elif tokens:
-                target_word = tokens[0]["word"]
                 hint = f"Форма слова ({card['headword']})"
 
         if target_word and target_word in de:
@@ -651,12 +658,12 @@ def build_context_exercises(
                 })
 
         # 2. Smart Cloze: Аудіо-Cloze (ховає ключовий токен картки зі словника для сприйняття на слух)
-        vocab_audio_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms, card["headword"])] or tokens
+        vocab_audio_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms)]
         focus_tok = next(
             (t for t in vocab_audio_tokens if t.get("pos", "").startswith("noun") or t.get("pos") == "verb"),
             vocab_audio_tokens[0] if vocab_audio_tokens else None,
         )
-        audio_target = focus_tok["word"] if focus_tok else (words_raw[-1].strip(",.?!") if words_raw else "")
+        audio_target = focus_tok["word"] if focus_tok else ""
         if audio_target and audio_target in de:
             masked_audio = re.sub(rf"\b{re.escape(audio_target)}\b", "___", de, count=1)
             if masked_audio != de:

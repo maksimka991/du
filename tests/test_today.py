@@ -10,6 +10,7 @@ from test_import import LibraryTestCase
 class TodaySessionTests(LibraryTestCase):
     def setUp(self):
         super().setUp()
+        self.client.post("/api/words/sync")
         self.now = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
         clock = patch.object(review, "utc_now", side_effect=lambda: self.now)
         clock.start()

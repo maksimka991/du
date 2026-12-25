@@ -9,6 +9,10 @@ from test_import import LibraryTestCase
 
 
 class ProgressAndZashkvarTests(LibraryTestCase):
+    def setUp(self):
+        super().setUp()
+        self.client.post("/api/words/sync")
+
     def _word_items_by_group(self, hw):
         norm_hw = normalize_lemma(hw)
         ctx = self.client.get("/api/exercises/context?smart=false").json()["exercises"]

@@ -2,7 +2,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import review
+from backend import exercise_engine as ee, review
 from test_import import LibraryTestCase
 
 
@@ -220,10 +220,32 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.client.post("/api/words/sync")
         ex = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
 
-        # 1. Cloze: Граматика не може маскувати стороннє слово «darauf», якого немає в словнику
+        # 1. Cloze (1–2) маскує лише слова зі словника: ні «darauf», ні «keinen», ні «Nachbar»
         cg_answers = [it["answer"].lower() for it in ex["cloze_grammar"]]
+        ca_answers = [it["answer"].lower() for it in ex["cloze_audio"]]
         self.assertTrue(cg_answers)
-        self.assertNotIn("darauf", cg_answers)
+        self.assertTrue(ca_answers)
+        for bad in ("darauf", "keinen", "nachbar"):
+            self.assertNotIn(bad, cg_answers)
+            self.assertNotIn(bad, ca_answers)
+        cg8 = next(it for it in ex["cloze_grammar"] if it.get("sentence_id") == 8)
+        self.assertIn("keinen", cg8["de_template"])
+        self.assertNotEqual(cg8["answer"].lower(), "keinen")
+        ca11 = next(it for it in ex["cloze_audio"] if it.get("sentence_id") == 11)
+        self.assertIn("Nachbar", ca11["de_template"])
+
+        # Строга перевірка форм: чуже слово не проходить навіть через артикль, порожній словник → fail-closed
+        self.assertFalse(
+            ee._token_in_user_vocab({"word": "Nachbar", "popup": {"singular_nom": "der Nachbar"}}, {"der", "schlüssel"})
+        )
+        self.assertTrue(
+            ee._token_in_user_vocab({"word": "Kannst", "popup": {"infinitive": "können"}}, {"können"})
+        )
+        self.assertFalse(ee._token_in_user_vocab({"word": "ist", "popup": {"infinitive": "sein"}}, set()))
+        with patch.object(ee, "_load_user_vocab_forms", return_value=(set(), set())):
+            empty_ex = ee.build_context_exercises(smart_sort=False)["exercises"]
+        self.assertEqual(empty_ex["cloze_grammar"], [])
+        self.assertEqual(empty_ex["cloze_audio"], [])
 
         # 2. Конструктор (Ex 5): кожне слово окремо (без склеєних пар) і перше не-іменникове слово з малої літери
         ord_items = ex["order_full"]
