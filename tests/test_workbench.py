@@ -1,8 +1,9 @@
 import json
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-from backend import exercise_engine as ee, review
+from backend import database, exercise_engine as ee, review
 from test_import import LibraryTestCase
 
 
@@ -70,7 +71,7 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertIsNotNone(tok.get("popup"))
         self.assertEqual(tok["popup"]["infinitive"], "geben")
 
-    def test_all_13_context_exercises_and_9_grammar_modules(self):
+    def test_all_11_context_exercises_and_10_grammar_modules(self):
         self.client.post("/api/words/sync")
         ex_res = self.client.get("/api/exercises/context?ladder=true")
         self.assertEqual(ex_res.status_code, 200)
@@ -247,7 +248,7 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertEqual(empty_ex["cloze_grammar"], [])
         self.assertEqual(empty_ex["cloze_audio"], [])
 
-        # 2. Конструктор (Ex 5): кожне слово окремо (без склеєних пар) і перше не-іменникове слово з малої літери
+        # 2. Конструктор (Ex 4): кожне слово окремо (без склеєних пар) і перше не-іменникове слово з малої літери
         ord_items = ex["order_full"]
         self.assertTrue(ord_items)
         for it in ord_items:
@@ -259,3 +260,96 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
                 chunks[0][0].islower(),
                 f"First word tile should be lowercase to avoid spoilers, got {chunks[0]!r} in {it['full_de']!r}",
             )
+
+    def test_audio_cloze_prefers_content_target_and_radar_hides_removed_exercises(self):
+        self.client.post("/api/words/sync")
+        ex = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
+
+        ca11 = next(it for it in ex["cloze_audio"] if it.get("sentence_id") == 11)
+        self.assertEqual(ca11["answer"].lower(), "geholfen")
+        self.assertNotEqual(ca11["answer"].lower(), "hat")
+        self.assertIn("___", ca11["de_template"])
+        # Прямий юніт-тест вибору фокусного токена: ціль картки важливіша за допоміжне дієслово
+        tokens = [
+            {"word": "hat", "pos": "verb", "popup": {"infinitive": "haben"}},
+            {"word": "Schloss", "pos": "noun_m", "popup": {"singular_nom": "das Schloss"}},
+            {"word": "geholfen", "pos": "verb", "popup": {"infinitive": "helfen"}},
+        ]
+        picked = ee._pick_audio_focus_token(tokens, "helfen")
+        self.assertEqual(picked["word"], "geholfen")
+
+        # Старі типи видалених вправ не потрапляють у радар і загальні підсумки
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                "INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at) VALUES (?, '', '', '', 0, ?)",
+                ("story_pack", "2026-01-01T00:00:00+00:00"),
+            )
+            conn.execute(
+                "INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at) VALUES (?, '', '', '', 0, ?)",
+                ("cloze_grammar", "2026-01-01T00:00:00+00:00"),
+            )
+        radar = self.client.get("/api/radar").json()
+        self.assertEqual(radar["total_attempts"], 1)
+        self.assertEqual([r["exercise_type"] for r in radar["by_exercise"]], ["cloze_grammar"])
+        self.assertEqual(ee.format_exercise_label("story_pack"), "🗑 Видалена вправа")
+
+        # Weak tag граматики отримує клікабельну ціль
+        sub = self.client.get("/api/grammar/modules/strong_verbs").json()["sub_exercises"][0]
+        res = self.client.post(
+            "/api/exercises/attempt",
+            json={
+                "exercise_type": "grammar:strong_verbs:vowel_shift",
+                "is_correct": False,
+                "module_slug": "strong_verbs",
+                "grammar_tag": sub["title"],
+                "item_key": sub["items"][0]["item_key"],
+            },
+        )
+        self.assertEqual(res.status_code, 200)
+        radar2 = self.client.get("/api/radar").json()
+        tag_row = next(r for r in radar2["weak_tags"] if r["grammar_tag"] == sub["title"])
+        self.assertEqual(tag_row["target"]["module_slug"], "strong_verbs")
+        self.assertEqual(tag_row["target"]["sub_slug"], sub["slug"])
+
+    def test_exercise_ratings_progress_export_import_and_csv_export(self):
+        # Оцінки тест-драйву зберігаються на сервері
+        res = self.client.post("/api/exercise-ratings", json={"exercise_key": "cloze_grammar", "rating": "like"})
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(self.client.get("/api/exercise-ratings").json()["ratings"], {"cloze_grammar": "like"})
+        self.assertEqual(
+            self.client.post("/api/exercise-ratings", json={"exercise_key": "cloze_grammar"}).status_code,
+            200,
+        )
+        self.assertEqual(self.client.get("/api/exercise-ratings").json()["ratings"], {})
+        self.assertEqual(
+            self.client.post(
+                "/api/exercise-ratings", json={"exercise_key": "cloze_grammar", "rating": "bad"}
+            ).status_code,
+            422,
+        )
+
+        # Експорт → зміна → імпорт повертає оцінку й прогрес
+        self.client.post("/api/exercise-ratings", json={"exercise_key": "cloze_grammar", "rating": "like"})
+        exported = self.client.get("/api/progress/export").json()
+        self.assertEqual(exported["version"], 1)
+        self.assertEqual(
+            [r["rating"] for r in exported["exercise_ratings"] if r["exercise_key"] == "cloze_grammar"],
+            ["like"],
+        )
+        self.client.post("/api/exercise-ratings", json={"exercise_key": "cloze_grammar"})
+        imp = self.client.post("/api/progress/import", json=exported)
+        self.assertEqual(imp.status_code, 200, imp.text)
+        self.assertEqual(self.client.get("/api/exercise-ratings").json()["ratings"], {"cloze_grammar": "like"})
+        self.assertEqual(
+            self.client.post("/api/progress/import", json={"version": 99}).status_code,
+            400,
+        )
+
+        # CSV/Anki-експорт віддає речення карток
+        csv_res = self.client.get("/api/export-csv")
+        self.assertEqual(csv_res.status_code, 200)
+        self.assertIn("text/csv", csv_res.headers["content-type"])
+        csv_text = csv_res.content.decode("utf-8-sig")
+        self.assertIn("headword,translation,level,de,uk,audio_de_normal", csv_text)
+        cards = self.client.get("/api/cards").json()["cards"]
+        self.assertIn(cards[0]["sentences"][0]["de"], csv_text)

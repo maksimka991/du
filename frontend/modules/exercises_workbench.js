@@ -205,10 +205,45 @@ window.DuApp = window.DuApp || {};
     }
   }
 
-  function saveRating(key, val) {
+  let ratingsSyncPromise = null;
+
+  async function syncRatingsFromServer() {
+    if (ratingsSyncPromise) return ratingsSyncPromise;
+    ratingsSyncPromise = (async () => {
+      try {
+        const res = await fetch("/api/exercise-ratings", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const server = data.ratings && typeof data.ratings === "object" ? data.ratings : {};
+        const local = loadRatings();
+        const merged = { ...local, ...server };
+        try {
+          localStorage.setItem(RATINGS_STORAGE_KEY, JSON.stringify(merged));
+        } catch (_) {}
+        const uploads = Object.entries(local).filter(([k]) => !(k in server));
+        await Promise.all(
+          uploads.map(([k, v]) =>
+            fetch("/api/exercise-ratings", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ exercise_key: k, rating: v }),
+            }).catch(() => null)
+          )
+        );
+      } catch (_) {}
+    })();
+    return ratingsSyncPromise;
+  }
+
+  async function saveRating(key, val) {
     const map = loadRatings();
-    if (map[key] === val) delete map[key];
-    else map[key] = val;
+    let nextRating = val;
+    if (map[key] === val) {
+      delete map[key];
+      nextRating = null;
+    } else {
+      map[key] = val;
+    }
     try {
       localStorage.setItem(RATINGS_STORAGE_KEY, JSON.stringify(map));
     } catch (_) {}
@@ -228,6 +263,13 @@ window.DuApp = window.DuApp || {};
         toggleVerdictSummary(stage);
       }
     }
+    try {
+      await fetch("/api/exercise-ratings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ exercise_key: key, rating: nextRating }),
+      });
+    } catch (_) {}
   }
 
   function ratingBadge(val) {
@@ -435,6 +477,7 @@ window.DuApp = window.DuApp || {};
 
   async function loadWorkbenchData(targetExKey = null, targetItemKey = null) {
     const reqId = ++wb.loadReqId;
+    await syncRatingsFromServer();
     const params = new URLSearchParams();
     if (wb.category && wb.category !== "all") params.set("category", wb.category);
     if (wb.ladder) params.set("ladder", "true");
@@ -1758,6 +1801,7 @@ window.DuApp = window.DuApp || {};
   }
 
   function initWorkbenchEvents() {
+    syncRatingsFromServer();
     const catSel = document.getElementById("wb-category-filter");
     const ladChk = document.getElementById("wb-ladder-check");
     const smartChk = document.getElementById("wb-smart-check");

@@ -101,7 +101,16 @@ def _collect_state(now: datetime) -> dict[str, Any]:
     due_ex_rows = hint_rows + due_rows
     hint_pending_count = len(hint_rows)
     active_errors_count = len(active_error_rows)
-    actionable_today_count = active_errors_count + due_word_count + len(due_ex_rows)
+    # Слово з активною помилкою, яке одночасно є due-карткою, у сесії
+    # дедуплікується за лемою — тому в чесному лічильнику рахуємо його один раз.
+    error_due_overlap = {
+        normalize_lemma(row.get("word_lemma") or "")
+        for row in active_error_rows
+        if normalize_lemma(row.get("word_lemma") or "") in due_word_lemmas
+    }
+    actionable_today_count = (
+        active_errors_count + due_word_count + len(due_ex_rows) - len(error_due_overlap)
+    )
 
     counts = {
         "active_errors": active_errors_count,

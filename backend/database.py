@@ -39,6 +39,7 @@ GRAMMAR_MODULES_SEED = [
 ]
 
 _INITIALIZED_DB_PATHS: set[str] = set()
+REMOVED_EXERCISE_TYPES = ("triple_context", "mini_dialogue", "story_pack")
 
 
 def get_connection() -> sqlite3.Connection:
@@ -231,6 +232,12 @@ def init_db() -> None:
                 needs_review INTEGER NOT NULL DEFAULT 0,
                 last_seen_at TEXT NOT NULL,
                 next_due_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS exercise_ratings (
+                exercise_key TEXT PRIMARY KEY,
+                rating TEXT NOT NULL CHECK (rating IN ('like', 'meh', 'drop')),
+                updated_at TEXT NOT NULL
             );
 
             CREATE INDEX IF NOT EXISTS idx_sentences_card_id ON sentences(card_id);
@@ -1478,47 +1485,377 @@ def sync_auto_word_status_if_mastered(word_lemma: str, target_status: str) -> No
         )
 
 
-def get_mistake_radar() -> Dict[str, Any]:
+def get_exercise_ratings() -> Dict[str, str]:
     init_db()
     with closing(get_connection()) as conn:
+        rows = conn.execute(
+            "SELECT exercise_key, rating FROM exercise_ratings ORDER BY exercise_key"
+        ).fetchall()
+    return {str(r["exercise_key"]): str(r["rating"]) for r in rows}
+
+
+def set_exercise_rating(exercise_key: str, rating: Optional[str]) -> Dict[str, str]:
+    key = str(exercise_key or "").strip()
+    if not key or len(key) > 80:
+        raise ValueError("Некоректний ключ вправи.")
+    init_db()
+    with closing(get_connection()) as conn, conn:
+        if rating is None:
+            conn.execute("DELETE FROM exercise_ratings WHERE exercise_key = ?", (key,))
+        else:
+            if rating not in {"like", "meh", "drop"}:
+                raise ValueError("Некоректна оцінка вправи.")
+            now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            conn.execute(
+                """
+                INSERT INTO exercise_ratings (exercise_key, rating, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(exercise_key) DO UPDATE SET
+                    rating = excluded.rating,
+                    updated_at = excluded.updated_at
+                """,
+                (key, rating, now_iso),
+            )
+    return get_exercise_ratings()
+
+
+def export_progress_payload() -> Dict[str, Any]:
+    """Експортує прогрес користування (без бібліотеки карток/речень) у JSON-знімок."""
+    init_db()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with closing(get_connection()) as conn:
+        review_state = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT c.headword AS card_headword, c.category AS card_category,
+                       r.due_at, r.interval_minutes, r.recall_streak, r.mastery_stage,
+                       r.last_stage_advance_day, r.preferred_direction
+                FROM review_state AS r JOIN cards AS c ON c.id = r.card_id
+                ORDER BY c.headword, c.category
+                """
+            ).fetchall()
+        ]
+        review_history = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT c.headword AS card_headword, c.category AS card_category,
+                       h.rating, h.reviewed_at, h.due_at
+                FROM review_history AS h JOIN cards AS c ON c.id = h.card_id
+                ORDER BY h.reviewed_at, h.id
+                """
+            ).fetchall()
+        ]
+        item_progress = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                       attempts, correct_count, fail_count, streak, needs_review,
+                       last_seen_at, next_due_at, resolution_state
+                FROM item_progress ORDER BY item_key
+                """
+            ).fetchall()
+        ]
+        error_log = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at
+                FROM error_log ORDER BY created_at, id
+                """
+            ).fetchall()
+        ]
+        exercise_ratings = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT exercise_key, rating, updated_at FROM exercise_ratings ORDER BY exercise_key"
+            ).fetchall()
+        ]
+        words = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT lemma, status, status_manual, is_favorite FROM words ORDER BY lemma"
+            ).fetchall()
+        ]
+        cards = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT headword, category, mastery_level, is_favorite FROM cards ORDER BY headword, category"
+            ).fetchall()
+        ]
+    return {
+        "version": 1,
+        "exported_at": now_iso,
+        "review_state": review_state,
+        "review_history": review_history,
+        "item_progress": item_progress,
+        "error_log": error_log,
+        "exercise_ratings": exercise_ratings,
+        "words": words,
+        "cards": cards,
+    }
+
+
+def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
+    """Імпортує JSON-знімок прогресу, замінюючи поточні таблиці прогресу."""
+    if not isinstance(payload, dict) or int(payload.get("version") or 0) != 1:
+        raise ValueError("Непідтримуваний формат файлу прогресу (очікується version: 1).")
+    init_db()
+    now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    stats = {
+        "review_state": 0,
+        "review_history": 0,
+        "item_progress": 0,
+        "error_log": 0,
+        "exercise_ratings": 0,
+        "words": 0,
+        "cards": 0,
+        "skipped": 0,
+    }
+    with closing(get_connection()) as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            cards = conn.execute("SELECT id, headword, category FROM cards").fetchall()
+            by_pair = {(str(c["headword"]), str(c["category"])): int(c["id"]) for c in cards}
+            by_hw: Dict[str, list[int]] = {}
+            for c in cards:
+                by_hw.setdefault(str(c["headword"]), []).append(int(c["id"]))
+
+            def resolve_card(row: Dict[str, Any]) -> Optional[int]:
+                hw = str(row.get("card_headword") or "")
+                cat = str(row.get("card_category") or "")
+                cid = by_pair.get((hw, cat))
+                if cid:
+                    return cid
+                ids = by_hw.get(hw) or []
+                return ids[0] if len(ids) == 1 else None
+
+            conn.execute("DELETE FROM review_state")
+            conn.execute("DELETE FROM review_history")
+            conn.execute("DELETE FROM item_progress")
+            conn.execute("DELETE FROM error_log")
+            conn.execute("DELETE FROM exercise_ratings")
+
+            for row in payload.get("review_state") or []:
+                if not isinstance(row, dict):
+                    stats["skipped"] += 1
+                    continue
+                cid = resolve_card(row)
+                if not cid:
+                    stats["skipped"] += 1
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO review_state (
+                        card_id, due_at, interval_minutes, recall_streak,
+                        mastery_stage, last_stage_advance_day, preferred_direction
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        cid,
+                        str(row.get("due_at") or now_iso),
+                        int(row.get("interval_minutes") or 0),
+                        int(row.get("recall_streak") or 0),
+                        max(0, min(4, int(row.get("mastery_stage") or 0))),
+                        str(row.get("last_stage_advance_day") or ""),
+                        str(row.get("preferred_direction") or "de_to_uk"),
+                    ),
+                )
+                stats["review_state"] += 1
+
+            for row in payload.get("review_history") or []:
+                if not isinstance(row, dict):
+                    stats["skipped"] += 1
+                    continue
+                cid = resolve_card(row)
+                rating = str(row.get("rating") or "")
+                if not cid or rating not in {"again", "hard", "good"}:
+                    stats["skipped"] += 1
+                    continue
+                conn.execute(
+                    "INSERT INTO review_history (card_id, rating, reviewed_at, due_at) VALUES (?, ?, ?, ?)",
+                    (
+                        cid,
+                        rating,
+                        str(row.get("reviewed_at") or now_iso),
+                        str(row.get("due_at") or now_iso),
+                    ),
+                )
+                stats["review_history"] += 1
+
+            for row in payload.get("item_progress") or []:
+                if not isinstance(row, dict) or not row.get("item_key"):
+                    stats["skipped"] += 1
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO item_progress (
+                        item_key, exercise_type, module_slug, word_lemma, grammar_tag,
+                        attempts, correct_count, fail_count, streak, needs_review,
+                        last_seen_at, next_due_at, resolution_state
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(row["item_key"])[:200],
+                        str(row.get("exercise_type") or ""),
+                        str(row.get("module_slug") or ""),
+                        str(row.get("word_lemma") or ""),
+                        str(row.get("grammar_tag") or ""),
+                        max(0, int(row.get("attempts") or 0)),
+                        max(0, int(row.get("correct_count") or 0)),
+                        max(0, int(row.get("fail_count") or 0)),
+                        max(0, int(row.get("streak") or 0)),
+                        1 if row.get("needs_review") else 0,
+                        str(row.get("last_seen_at") or now_iso),
+                        str(row.get("next_due_at") or now_iso),
+                        str(row.get("resolution_state") or "none"),
+                    ),
+                )
+                stats["item_progress"] += 1
+
+            for row in payload.get("error_log") or []:
+                if not isinstance(row, dict):
+                    stats["skipped"] += 1
+                    continue
+                conn.execute(
+                    """
+                    INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        str(row.get("exercise_type") or ""),
+                        str(row.get("module_slug") or ""),
+                        str(row.get("word_lemma") or ""),
+                        str(row.get("grammar_tag") or ""),
+                        1 if row.get("is_correct") else 0,
+                        str(row.get("created_at") or now_iso),
+                    ),
+                )
+                stats["error_log"] += 1
+
+            for row in payload.get("exercise_ratings") or []:
+                if (
+                    not isinstance(row, dict)
+                    or not row.get("exercise_key")
+                    or str(row.get("rating")) not in {"like", "meh", "drop"}
+                ):
+                    stats["skipped"] += 1
+                    continue
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO exercise_ratings (exercise_key, rating, updated_at)
+                    VALUES (?, ?, ?)
+                    """,
+                    (
+                        str(row["exercise_key"])[:80],
+                        str(row["rating"]),
+                        str(row.get("updated_at") or now_iso),
+                    ),
+                )
+                stats["exercise_ratings"] += 1
+
+            for row in payload.get("words") or []:
+                if not isinstance(row, dict) or not row.get("lemma"):
+                    stats["skipped"] += 1
+                    continue
+                status = str(row.get("status") or "")
+                if status not in {"backlog", "learning", "mastered"}:
+                    stats["skipped"] += 1
+                    continue
+                cur = conn.execute(
+                    "UPDATE words SET status = ?, status_manual = ?, is_favorite = ? WHERE lemma = ?",
+                    (
+                        status,
+                        1 if row.get("status_manual") else 0,
+                        1 if row.get("is_favorite") else 0,
+                        str(row["lemma"]),
+                    ),
+                )
+                if cur.rowcount:
+                    stats["words"] += 1
+                else:
+                    stats["skipped"] += 1
+
+            for row in payload.get("cards") or []:
+                if not isinstance(row, dict) or not row.get("headword"):
+                    stats["skipped"] += 1
+                    continue
+                cur = conn.execute(
+                    "UPDATE cards SET mastery_level = ?, is_favorite = ? WHERE headword = ? AND category = ?",
+                    (
+                        max(0, min(5, int(row.get("mastery_level") or 0))),
+                        1 if row.get("is_favorite") else 0,
+                        str(row["headword"]),
+                        str(row.get("category") or ""),
+                    ),
+                )
+                if cur.rowcount:
+                    stats["cards"] += 1
+                else:
+                    stats["skipped"] += 1
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+    return stats
+
+
+def get_mistake_radar() -> Dict[str, Any]:
+    init_db()
+    removed_placeholders = ",".join("?" for _ in REMOVED_EXERCISE_TYPES)
+    with closing(get_connection()) as conn:
         totals = conn.execute(
-            "SELECT COUNT(*) AS total, SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors FROM error_log"
+            f"""
+            SELECT COUNT(*) AS total,
+                   SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors
+            FROM error_log
+            WHERE exercise_type NOT IN ({removed_placeholders})
+            """,
+            REMOVED_EXERCISE_TYPES,
         ).fetchone()
         weak_tags = conn.execute(
-            """
+            f"""
             SELECT grammar_tag,
                    COUNT(*) AS attempts,
                    SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors
             FROM error_log
             WHERE grammar_tag != ''
+              AND exercise_type NOT IN ({removed_placeholders})
             GROUP BY grammar_tag
             HAVING errors > 0
             ORDER BY errors DESC, attempts DESC
             LIMIT 8
-            """
+            """,
+            REMOVED_EXERCISE_TYPES,
         ).fetchall()
         weak_words = conn.execute(
-            """
+            f"""
             SELECT word_lemma,
                    COUNT(*) AS attempts,
                    SUM(CASE WHEN is_correct = 0 THEN 1 ELSE 0 END) AS errors
             FROM error_log
             WHERE word_lemma != ''
+              AND exercise_type NOT IN ({removed_placeholders})
             GROUP BY word_lemma
             HAVING errors > 0
             ORDER BY errors DESC, attempts DESC
             LIMIT 8
-            """
+            """,
+            REMOVED_EXERCISE_TYPES,
         ).fetchall()
         by_exercise = conn.execute(
-            """
+            f"""
             SELECT exercise_type,
                    COUNT(*) AS attempts,
                    SUM(CASE WHEN is_correct = 1 THEN 1 ELSE 0 END) AS correct
             FROM error_log
+            WHERE exercise_type NOT IN ({removed_placeholders})
             GROUP BY exercise_type
             ORDER BY attempts DESC
-            """
+            """,
+            REMOVED_EXERCISE_TYPES,
         ).fetchall()
 
     return {

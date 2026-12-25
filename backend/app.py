@@ -1,6 +1,6 @@
 from pathlib import Path
 from typing import Dict, Any, Optional, List, Literal
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
+from fastapi import BackgroundTasks, Body, FastAPI, HTTPException, Query, Request
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
@@ -19,6 +19,10 @@ from backend.database import (
     add_live_phrase,
     record_exercise_attempt,
     get_mistake_radar,
+    get_exercise_ratings,
+    set_exercise_rating,
+    export_progress_payload,
+    import_progress_payload,
     import_pack_data,
     update_card_status,
 )
@@ -37,6 +41,7 @@ from backend.exercise_engine import (
     WORD_MASTERY_EXERCISES,
     build_context_exercises,
     compute_word_mastery_map,
+    find_grammar_target_by_tag,
     format_exercise_label,
     get_grammar_labs_overview,
     get_grammar_lab_detail,
@@ -98,6 +103,11 @@ class ExerciseAttemptRequest(BaseModel):
     log_error: bool = True
     same_screen_retry: bool = False
     used_hint: bool = False
+
+
+class ExerciseRatingRequest(BaseModel):
+    exercise_key: str = Field(..., min_length=1, max_length=80)
+    rating: Optional[Literal["like", "meh", "drop"]] = None
 
 
 class PromptBuildRequest(BaseModel):
@@ -398,7 +408,68 @@ def api_get_radar():
     data = get_mistake_radar()
     for row in data.get("by_exercise", []):
         row["label"] = format_exercise_label(row.get("exercise_type", ""))
+    for row in data.get("weak_tags", []):
+        target = find_grammar_target_by_tag(row.get("grammar_tag", ""))
+        if target:
+            row["target"] = target
     return data
+
+
+@app.get("/api/exercise-ratings")
+def api_get_exercise_ratings():
+    return {"ratings": get_exercise_ratings()}
+
+
+@app.post("/api/exercise-ratings")
+def api_set_exercise_rating(req: ExerciseRatingRequest):
+    try:
+        ratings = set_exercise_rating(req.exercise_key, req.rating)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"ok": True, "ratings": ratings}
+
+
+@app.get("/api/progress/export")
+def api_export_progress():
+    return export_progress_payload()
+
+
+@app.post("/api/progress/import")
+def api_import_progress(payload: Dict[str, Any] = Body(...)):
+    try:
+        stats = import_progress_payload(payload)
+    except ValueError as error:
+        raise HTTPException(status_code=400, detail=str(error)) from error
+    return {"ok": True, "import": stats}
+
+
+@app.get("/api/export-csv")
+def api_export_csv():
+    import csv
+    import io
+
+    cards = get_all_cards()
+    out = io.StringIO()
+    out.write("\ufeff")
+    writer = csv.writer(out)
+    writer.writerow(["headword", "translation", "level", "de", "uk", "audio_de_normal"])
+    for card in cards:
+        for sent in card.get("sentences") or []:
+            writer.writerow(
+                [
+                    card.get("headword", ""),
+                    card.get("translation", ""),
+                    sent.get("level", ""),
+                    sent.get("de", ""),
+                    sent.get("uk", ""),
+                    sent.get("audio_de_normal", ""),
+                ]
+            )
+    return Response(
+        content=out.getvalue().encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="deutsch_karten.csv"'},
+    )
 
 
 @app.get("/api/export-mp3")

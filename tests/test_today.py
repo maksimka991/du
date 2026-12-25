@@ -166,11 +166,12 @@ class TodaySessionTests(LibraryTestCase):
         self.assertEqual(counts["counts"]["active_errors"], 1)
         self.assertEqual(counts["counts"]["hint_pending"], 1)
         self.assertEqual(counts["counts"]["due_words"], total)
-        self.assertEqual(counts["actionable_today_count"], total + 2)
+        # helfen є і активною помилкою, і due-карткою — рахуємо слово один раз (+1 hint_pending grammar)
+        self.assertEqual(counts["actionable_today_count"], total + 1)
         self.assertIn("forecast", counts)
 
         payload = self.client.get("/api/today/session?limit=6").json()
-        self.assertEqual(payload["actionable_today_count"], total + 2)
+        self.assertEqual(payload["actionable_today_count"], total + 1)
         first = payload["items"][0]
         self.assertEqual(first["source"], "error")
         self.assertEqual(first["exercise_key"], "cloze_grammar")

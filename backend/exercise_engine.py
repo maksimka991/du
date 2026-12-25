@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from backend.database import (
+    REMOVED_EXERCISE_TYPES,
     get_all_cards,
     get_connection,
     get_dictionary_words,
@@ -130,6 +131,8 @@ def format_exercise_label(exercise_type: str) -> str:
     """Повертає читабельну українську назву для будь-якої вправи або граматичної підвправи."""
     if exercise_type in EXERCISE_SHORT_LABELS:
         return EXERCISE_SHORT_LABELS[exercise_type]
+    if exercise_type in REMOVED_EXERCISE_TYPES:
+        return "🗑 Видалена вправа"
     if str(exercise_type).startswith("grammar:"):
         parts = str(exercise_type).split(":")
         if len(parts) >= 3:
@@ -589,6 +592,72 @@ def _token_in_user_vocab(tok: dict[str, Any], vocab_forms: set[str]) -> bool:
     return False
 
 
+_AUX_INFINITIVES = {"sein", "haben", "werden"}
+
+
+def _audio_focus_score(tok: dict[str, Any], card_headword: str) -> int:
+    """Оцінка токена для Аудіо-Cloze: цільове слово картки та повнозначні слова важливіші за допоміжні дієслова."""
+    target_parts = _vocab_candidate_parts(card_headword)
+    popup = tok.get("popup") or {}
+    candidates = (
+        tok.get("word"),
+        tok.get("lemma"),
+        popup.get("infinitive"),
+        popup.get("singular_nom"),
+    )
+    is_target = bool(target_parts) and any(
+        _vocab_candidate_parts(raw) == target_parts for raw in candidates
+    )
+    pos = str(tok.get("pos") or "")
+    inf = str(popup.get("infinitive") or "").strip().lower()
+    score = 0
+    if is_target:
+        score += 10
+    if pos.startswith("noun"):
+        score += 4
+    elif pos == "verb":
+        score += 3
+    if inf in _AUX_INFINITIVES:
+        score -= 5
+    return score
+
+
+def _pick_audio_focus_token(tokens: list[dict[str, Any]], card_headword: str) -> Optional[dict[str, Any]]:
+    if not tokens:
+        return None
+    best_tok = tokens[0]
+    best_score = _audio_focus_score(best_tok, card_headword)
+    for tok in tokens[1:]:
+        score = _audio_focus_score(tok, card_headword)
+        if score > best_score:
+            best_tok, best_score = tok, score
+    return best_tok
+
+
+def find_grammar_target_by_tag(grammar_tag: str) -> Optional[dict[str, Any]]:
+    """Знаходить граматичну підвправу за її людською назвою (для клікабельних weak tags у радарі)."""
+    tag = str(grammar_tag or "").strip()
+    if not tag:
+        return None
+    for slug, mod in GRAMMAR_LABS.items():
+        for sub in mod.get("sub_exercises", []):
+            if str(sub.get("title") or "").strip() != tag:
+                continue
+            items = sub.get("items") or []
+            if not items:
+                continue
+            item = items[0]
+            ikey = _grammar_item_key(slug, sub["slug"], item)
+            return {
+                "kind": "grammar",
+                "module_slug": slug,
+                "sub_slug": sub["slug"],
+                "item_key": ikey,
+                "label": f"{mod.get('icon', '📚')} {mod['title']} · {sub['title']}",
+            }
+    return None
+
+
 def build_context_exercises(
     category: Optional[str] = None,
     ladder: bool = False,
@@ -659,10 +728,7 @@ def build_context_exercises(
 
         # 2. Smart Cloze: Аудіо-Cloze (ховає ключовий токен картки зі словника для сприйняття на слух)
         vocab_audio_tokens = [t for t in tokens if _token_in_user_vocab(t, vocab_forms)]
-        focus_tok = next(
-            (t for t in vocab_audio_tokens if t.get("pos", "").startswith("noun") or t.get("pos") == "verb"),
-            vocab_audio_tokens[0] if vocab_audio_tokens else None,
-        )
+        focus_tok = _pick_audio_focus_token(vocab_audio_tokens, card["headword"])
         audio_target = focus_tok["word"] if focus_tok else ""
         if audio_target and audio_target in de:
             masked_audio = re.sub(rf"\b{re.escape(audio_target)}\b", "___", de, count=1)

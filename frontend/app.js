@@ -1498,6 +1498,33 @@ function isAnswerCorrect(given, expected) {
   return answerVariants(expected).some((variant) => normAnswer(variant) === g);
 }
 
+function compareGermanDraft(draftText, expectedText) {
+  const tokenize = (s) =>
+    String(s ?? "")
+      .replace(/[.,!?;:„"«»()—–-]/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+  const got = tokenize(draftText);
+  const exp = tokenize(expectedText);
+  if (!got.length) return { hasDraft: false, exact: false };
+  const exact =
+    got.length === exp.length &&
+    got.every((w, i) => w.toLowerCase() === exp[i].toLowerCase());
+  return { hasDraft: true, exact };
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function showTodayStatus(message) {
   const status = document.getElementById("today-status");
   if (status) status.textContent = message || "";
@@ -1786,7 +1813,7 @@ function renderProgressDashboard(dash, todayData = null) {
       let badge = `<span class="item-status-badge">🌱 ${w.passed_items}/${w.total_items}</span>`;
       let actionBtn = "";
       if (w.stage === "mastered") {
-        badge = `<span class="item-status-badge status-passed">✅ Знаю (${w.passed_items}/${w.total_items})</span>`;
+        badge = `<span class="item-status-badge status-passed" title="Слово засвоєне за 4 кроками SRS; пройдено вправ: ${w.passed_items}/${w.total_items}">✅ Знаю · вправи ${w.passed_items}/${w.total_items}</span>`;
       } else if (w.stage === "zashkvar" && w.first_fail) {
         badge = `<span class="item-status-badge status-failed">🔴 ${w.failed_items} помил. · ${w.passed_items}/${w.total_items}</span>`;
         actionBtn = `<button type="button" class="btn-secondary btn-sm" data-wm-fail="${i}">Повторити →</button>`;
@@ -1812,9 +1839,16 @@ function renderProgressDashboard(dash, todayData = null) {
   box.innerHTML = `
     <div class="wb-header-bar">
       <div>
-        <div class="panel-step-badge">Мій прогрес · Слово засвоєне = 4 кроки пам'яті без помилок (картка → Cloze → Конструктор → активна картка)</div>
+        <div class="panel-step-badge">Мій прогрес · Слово засвоєне = 4 кроки пам'яті (SRS); вправи рахуються окремо</div>
+      </div>
+      <div class="form-actions" style="margin:0; flex-wrap:wrap;">
+        <button type="button" class="btn-secondary btn-sm" id="dash-export-progress" title="Завантажити JSON зі своїм прогресом, оцінками та історією">⬇ Експорт прогресу</button>
+        <button type="button" class="btn-secondary btn-sm" id="dash-import-progress" title="Відновити прогрес з JSON-файлу">⬆ Імпорт прогресу</button>
+        <button type="button" class="btn-secondary btn-sm" id="dash-export-csv" title="Завантажити картки й речення у CSV для Anki/Excel">⬇ CSV (Anki)</button>
+        <input type="file" id="dash-import-file" accept="application/json,.json" class="hidden" />
       </div>
     </div>
+    <div id="dash-io-status" class="panel-hint" style="margin:4px 0;"></div>
     <div class="progress-kpi-grid">
       <div class="progress-kpi-tile">
         <span class="progress-kpi-label">☀️ Завдань на сьогодні</span>
@@ -1856,6 +1890,70 @@ function renderProgressDashboard(dash, todayData = null) {
     const w = dash.word_mastery[Number(btn.dataset.wmNext)];
     btn.addEventListener("click", () => jumpToTarget(w?.next_pending));
   });
+
+  const ioStatus = box.querySelector("#dash-io-status");
+  const setIoStatus = (text, isErr = false) => {
+    if (!ioStatus) return;
+    ioStatus.textContent = text || "";
+    ioStatus.style.color = isErr ? "#a61e1e" : "";
+  };
+  box.querySelector("#dash-export-progress")?.addEventListener("click", async () => {
+    try {
+      setIoStatus("⏳ Готуємо експорт прогресу...");
+      const res = await fetch("/api/progress/export", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      const stamp = new Date().toISOString().slice(0, 10);
+      downloadBlob(
+        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+        `du_progress_${stamp}.json`
+      );
+      setIoStatus("✅ Прогрес експортовано у JSON.");
+    } catch (err) {
+      setIoStatus(`❌ Не вдалося експортувати прогрес: ${err.message}`, true);
+    }
+  });
+  box.querySelector("#dash-export-csv")?.addEventListener("click", async () => {
+    try {
+      setIoStatus("⏳ Готуємо CSV...");
+      const res = await fetch("/api/export-csv", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      downloadBlob(blob, "deutsch_karten.csv");
+      setIoStatus("✅ CSV (Anki/Excel) завантажено.");
+    } catch (err) {
+      setIoStatus(`❌ Не вдалося експортувати CSV: ${err.message}`, true);
+    }
+  });
+  const importInput = box.querySelector("#dash-import-file");
+  box.querySelector("#dash-import-progress")?.addEventListener("click", () => importInput?.click());
+  importInput?.addEventListener("change", async () => {
+    const file = importInput.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text);
+      if (!window.confirm("Імпорт замінить поточний прогрес, історію помилок і оцінки тест-драйву. Продовжити?")) {
+        importInput.value = "";
+        return;
+      }
+      setIoStatus("⏳ Імпортуємо прогрес...");
+      const res = await fetch("/api/progress/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      const skipped = data.import?.skipped ?? 0;
+      await loadToday(true);
+      showTodayStatus(`✅ Прогрес імпортовано (пропущено: ${skipped}).`);
+    } catch (err) {
+      setIoStatus(`❌ Не вдалося імпортувати прогрес: ${err.message}`, true);
+    } finally {
+      importInput.value = "";
+    }
+  });
 }
 
 async function loadTodayDashboard() {
@@ -1882,13 +1980,14 @@ function renderTodayHeader() {
   const mins = Math.max(1, Number(data.estimated_minutes || 0));
   if (hint) {
     if (!actionable && portion === 0) {
-      hint.textContent = "🎉 На сьогодні обов'язкових повторів немає. Можна взяти нові слова у вкладці «Словник» або потренуватися у «Вправах».";
+      hint.innerHTML = `🎉 На сьогодні обов'язкових повторів немає. <button type="button" class="btn-secondary btn-sm" id="today-go-dict">📖 Відкрити словник</button>`;
+      hint.querySelector("#today-go-dict")?.addEventListener("click", () => activateTab("vocab_db"));
     } else {
       let text = actionable > 0
         ? `Порція на сьогодні: ${portion} кроків (≈ ${mins} хв).`
         : `Нових тем граматики для старту: ${portion}.`;
       if (remaining > 0) {
-        text += ` Решту ${remaining} рівномірно розподілимо на наступні дні, або натисни «Ще +5» після фінішу.`;
+        text += ` Решту (${remaining}) можна добрати кнопкою «Ще +5» після фінішу або в наступній сесії.`;
       }
       hint.textContent = text;
     }
@@ -2223,6 +2322,18 @@ function renderExerciseStep(box, step, focus = false) {
   ) {
     return renderClozeStep(box, step, focus);
   }
+  if (key === "skeleton" && item.full_de) return renderSkeletonStep(box, step, focus);
+  if (key === "audio_zoom" && item.full_de) return renderAudioZoomStep(box, step, focus);
+  if (key === "vanishing" && item.step1_full) return renderVanishingStep(box, step, focus);
+  if (key === "context_remix" && Array.isArray(item.template_tokens)) {
+    return renderContextRemixStep(box, step, focus);
+  }
+  if (key === "minimal_pairs" && item.sent_a && item.sent_b) {
+    return renderMinimalPairsStep(box, step, focus);
+  }
+  if (key === "synonyms_nuance" && item.prompt_de) {
+    return renderSynonymNuanceStep(box, step, focus);
+  }
   return renderGenericExerciseStep(box, step, focus);
 }
 
@@ -2428,65 +2539,413 @@ function renderGrammarStep(box, step, focus = false) {
   }
 }
 
-function renderGenericExerciseStep(box, step, focus = false) {
+function renderSkeletonStep(box, step, focus = false) {
   const item = step.item || {};
-  const noteHtml = todayPendingNoteHtml();
-  const prompt = item.prompt || item.de_template || item.de || item.snippet || "";
-  const answer = item.full_de || item.answer || "";
-  const revealed = Boolean(step._revealed);
-  const revealHtml = revealed
-    ? `<div class="today-feedback ok">
-         <div>Відповідь: <strong>${escapeHtml(answer || "—")}</strong></div>
-         ${item.uk ? `<div>🇺🇦 ${escapeHtml(item.uk)}</div>` : ""}
-         ${item.note ? `<div>💡 ${escapeHtml(item.note)}</div>` : ""}
-       </div>
-       <div class="today-actions-row">
-         <button type="button" class="btn-primary" id="today-self-ok">✅ Я відповів правильно</button>
-         <button type="button" class="btn-secondary" id="today-self-fail">❌ Помилка</button>
-       </div>`
-    : `<div class="today-actions-row">
-         <button type="button" class="btn-primary" id="today-generic-reveal">Показати відповідь</button>
-         <button type="button" class="btn-secondary btn-sm" id="today-hint-btn">💡 Підказка</button>
-       </div>`;
+  const draftText = today.draft || "";
   box.innerHTML = `
     <div class="today-step-card">
-      ${noteHtml}
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <p class="today-sentence-uk">🇺🇦 ${escapeHtml(item.uk || "")}</p>
+      <div class="wb-skeleton-box">
+        <span class="panel-hint">Словниковий кістяк (постав у правильні форми й порядок):</span>
+        <div class="wb-skeleton-words">${escapeHtml(item.skeleton_hint || "")}</div>
+      </div>
+      <div class="form-row">
+        <textarea id="today-sk-draft" class="control-textarea" rows="2" placeholder="Напиши або скажи вголос німецьке речення...">${escapeHtml(draftText)}</textarea>
+        <div id="today-sk-mic-status" class="panel-hint hidden" style="margin-top:4px;"></div>
+      </div>
+      <div class="today-actions-row">
+        <button type="button" class="btn-secondary btn-sm" id="today-sk-mic">🎤 Сказати вголос (DE)</button>
+        <button type="button" class="btn-primary" id="today-sk-check">Перевірити</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-sk-show">👁 Показати еталон (помилка)</button>
+      </div>
+      <div id="today-step-feedback"></div>
+    </div>`;
+  const draftEl = box.querySelector("#today-sk-draft");
+  draftEl?.addEventListener("input", () => {
+    today.draft = draftEl.value;
+  });
+  box.querySelector("#today-sk-mic")?.addEventListener("click", (e) => {
+    const btn = e.currentTarget;
+    startTodayRecognition((text) => {
+      today.draft = text;
+      if (draftEl) draftEl.value = text;
+      showTodayStatus(`🎤 Розпізнано: «${text}»`);
+    }, btn);
+  });
+  box.querySelector("#today-sk-check")?.addEventListener("click", (e) => {
+    const val = draftEl?.value || "";
+    if (!String(val).trim()) {
+      showTodayStatus("Напиши або скажи німецьке речення.");
+      return;
+    }
+    const cmp = compareGermanDraft(val, item.full_de || "");
+    submitExerciseAnswer(step, cmp.exact, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-sk-show")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
+  });
+  if (focus) draftEl?.focus();
+}
+
+function renderAudioZoomStep(box, step, focus = false) {
+  const item = step.item || {};
+  const z = Math.max(0, Math.min(3, Number(step._zoomStep || 0)));
+  const sentence = {
+    de: item.full_de || "",
+    audio_de_normal: item.audio_de_normal || "",
+    audio_de_slow: item.audio_de_slow || "",
+  };
+  const notes = Array.isArray(item.notes) ? item.notes : [];
+  const badge = ["Крок 0 · Слухай 1.0x", "Крок 1 · Слухай 0.8x", "Крок 2 · Німецький текст", "Крок 3 · Переклад і розбір"][z];
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <div class="panel-step-badge">${badge}</div>
+      <div class="today-actions-row" style="margin-top:10px;">
+        <button type="button" class="btn-primary btn-sm" id="today-az-normal">🔊 Слухати 1.0x</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-az-slow">🐢 Повільніше 0.8x</button>
+        ${z < 2 ? `<button type="button" class="btn-secondary btn-sm" id="today-az-text">📖 Показати текст</button>` : ""}
+        ${z < 3 ? `<button type="button" class="btn-secondary btn-sm" id="today-az-uk">🇺🇦 Переклад і розбір</button>` : ""}
+      </div>
+      ${
+        z >= 2
+          ? `<p class="today-sentence-de" lang="de">${escapeHtml(item.full_de || "")}</p>`
+          : `<p class="panel-hint">Слухай уважно, не підглядаючи в текст.</p>`
+      }
+      ${
+        z >= 3
+          ? `<p class="today-sentence-uk">🇺🇦 ${escapeHtml(item.uk || "")}</p>
+             ${notes.length ? `<ul class="complexity-list">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}`
+          : ""
+      }
+      <div class="today-actions-row" style="margin-top:10px;">
+        <button type="button" class="btn-primary" id="today-az-ok">✅ Усе зрозумів на слух</button>
+        <button type="button" class="btn-secondary" id="today-az-fail">❌ Не розібрав</button>
+      </div>
+      <div id="today-step-feedback"></div>
+    </div>`;
+  const play = (kind) => {
+    stopTodaySpeech();
+    playSentenceAudio(sentence, kind);
+  };
+  box.querySelector("#today-az-normal")?.addEventListener("click", () => play("de_normal"));
+  box.querySelector("#today-az-slow")?.addEventListener("click", () => play("de_slow"));
+  box.querySelector("#today-az-text")?.addEventListener("click", () => {
+    today.usedHint = true;
+    step._zoomStep = Math.max(z, 2);
+    renderAudioZoomStep(box, step, true);
+  });
+  box.querySelector("#today-az-uk")?.addEventListener("click", () => {
+    today.usedHint = true;
+    step._zoomStep = 3;
+    renderAudioZoomStep(box, step, true);
+  });
+  box.querySelector("#today-az-ok")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, true, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-az-fail")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget);
+  });
+  if (focus) box.querySelector("#today-az-normal")?.focus();
+}
+
+function renderVanishingStep(box, step, focus = false) {
+  const item = step.item || {};
+  const v = Math.max(0, Math.min(3, Number(step._vanStep || 0)));
+  const sentence = {
+    de: item.step1_full || "",
+    audio_de_normal: item.audio_de_normal || "",
+    audio_de_slow: "",
+  };
+  const labels = [
+    "Крок 1/4 · Повне речення",
+    "Крок 2/4 · Без дієслівної рамки",
+    "Крок 3/4 · Якорі",
+    "Крок 4/4 · Відтвори по пам'яті",
+  ];
+  const main = v === 0 ? item.step1_full : v === 1 ? item.step2_no_frame : v === 2 ? item.step3_anchors : item.uk;
+  const showRef = Boolean(step._vanRevealed);
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <div class="panel-step-badge">${labels[v]}</div>
+      <p class="${v === 3 ? "today-sentence-uk" : "today-sentence-de"}" ${v < 3 ? 'lang="de"' : ""} style="margin-top:8px;">${v === 3 ? "🇺🇦 " : ""}${escapeHtml(main || "")}</p>
+      ${v === 3 && showRef ? `<p class="today-sentence-de" lang="de">${escapeHtml(item.step1_full || "")}</p>` : ""}
+      <div class="today-actions-row" style="margin-top:10px;">
+        <button type="button" class="btn-secondary btn-sm" id="today-van-audio">🔊 Прослухати</button>
+        ${
+          v < 3
+            ? `<button type="button" class="btn-primary" id="today-van-next">Далі: сховати більше слів →</button>`
+            : `<button type="button" class="btn-secondary btn-sm" id="today-van-ref">👁 Показати еталон</button>`
+        }
+      </div>
+      ${
+        v === 3
+          ? `<div class="today-actions-row" style="margin-top:8px;">
+               <button type="button" class="btn-primary" id="today-van-ok">✅ Відтворив чисто</button>
+               <button type="button" class="btn-secondary" id="today-van-fail">❌ Повторити ще</button>
+             </div>`
+          : ""
+      }
+      <div id="today-step-feedback"></div>
+    </div>`;
+  box.querySelector("#today-van-audio")?.addEventListener("click", () => {
+    stopTodaySpeech();
+    playSentenceAudio(sentence, "de_normal");
+  });
+  box.querySelector("#today-van-next")?.addEventListener("click", () => {
+    step._vanStep = Math.min(3, v + 1);
+    renderVanishingStep(box, step, true);
+  });
+  box.querySelector("#today-van-ref")?.addEventListener("click", () => {
+    today.usedHint = true;
+    step._vanRevealed = true;
+    renderVanishingStep(box, step, true);
+  });
+  box.querySelector("#today-van-ok")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, true, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-van-fail")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget);
+  });
+  if (focus) box.querySelector("#today-van-next, #today-van-ok, #today-van-audio")?.focus();
+}
+
+function renderContextRemixStep(box, step, focus = false) {
+  const item = step.item || {};
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <div class="wb-skeleton-box">
+        <div class="panel-hint">Вихідне речення:</div>
+        <div style="font-size:18px; font-weight:700;" lang="de">${escapeHtml(item.base_de || "")}</div>
+        <div class="sentence-uk">${escapeHtml(item.base_uk || "")}</div>
+      </div>
+      <div class="wb-remix-task">🔄 Завдання: <strong>${escapeHtml(item.task || "")}</strong></div>
+      <div class="wb-prompt-sentence" id="today-rmx-line" lang="de"></div>
+      <div class="today-actions-row">
+        <button type="button" class="btn-primary" id="today-rmx-check">Перевірити</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-rmx-show">👁 Показати відповідь (помилка)</button>
+      </div>
+      <div id="today-step-feedback"></div>
+    </div>`;
+  const line = box.querySelector("#today-rmx-line");
+  const inputs = [];
+  const tokens = Array.isArray(item.template_tokens) ? item.template_tokens : [];
+  const answers = Array.isArray(item.answers) ? item.answers : [];
+  let ansIdx = 0;
+  tokens.forEach((tok) => {
+    const t = String(tok);
+    if (t.startsWith("___")) {
+      const inp = document.createElement("input");
+      inp.type = "text";
+      inp.className = "wb-inline-input";
+      inp.placeholder = "...";
+      inp.autocomplete = "off";
+      inp.dataset.expected = answers[ansIdx++] || "";
+      inp.style.width = `${Math.max(8, String(inp.dataset.expected || "").length + 2)}ch`;
+      inputs.push(inp);
+      line.appendChild(inp);
+      const punct = t.slice(3);
+      if (punct) line.appendChild(document.createTextNode(punct));
+      line.appendChild(document.createTextNode(" "));
+    } else {
+      line.appendChild(document.createTextNode(`${t} `));
+    }
+  });
+  box.querySelector("#today-rmx-check")?.addEventListener("click", (e) => {
+    const allOk =
+      inputs.length > 0 &&
+      inputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
+    submitExerciseAnswer(step, allOk, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-rmx-show")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
+  });
+  if (focus) inputs[0]?.focus();
+}
+
+function renderMinimalPairsStep(box, step, focus = false) {
+  const item = step.item || {};
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <h3 style="margin-top:4px;">${escapeHtml(item.title || "Речення-близнюки")}</h3>
+      <div class="builder-columns" style="margin-top:8px;">
+        <div class="wb-pair-card" id="today-mp-a"></div>
+        <div class="wb-pair-card" id="today-mp-b"></div>
+      </div>
+      <div class="today-actions-row">
+        <button type="button" class="btn-primary" id="today-mp-check">Перевірити</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-mp-show">👁 Показати відповідь (помилка)</button>
+      </div>
+      <div id="today-step-feedback"></div>
+    </div>`;
+  const allInputs = [];
+  const buildPair = (mountId, label, sObj) => {
+    const mount = box.querySelector(mountId);
+    if (!mount) return;
+    const badge = document.createElement("div");
+    badge.className = "panel-step-badge";
+    badge.textContent = label;
+    mount.appendChild(badge);
+    const line = document.createElement("div");
+    line.className = "wb-prompt-sentence";
+    line.lang = "de";
+    const answers = Array.isArray(sObj?.answers) ? sObj.answers : [];
+    const chunks = String(sObj?.template || sObj?.full_de || "").split("___");
+    chunks.forEach((ch, idx) => {
+      line.appendChild(document.createTextNode(ch));
+      if (idx < answers.length) {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.className = "wb-inline-input";
+        inp.placeholder = "...";
+        inp.autocomplete = "off";
+        inp.dataset.expected = answers[idx] || "";
+        inp.style.width = `${Math.max(8, String(inp.dataset.expected || "").length + 2)}ch`;
+        allInputs.push(inp);
+        line.appendChild(inp);
+      }
+    });
+    mount.appendChild(line);
+    const uk = document.createElement("div");
+    uk.className = "sentence-uk";
+    uk.textContent = sObj?.uk || "";
+    mount.appendChild(uk);
+  };
+  buildPair("#today-mp-a", "Ситуація А", item.sent_a);
+  buildPair("#today-mp-b", "Ситуація Б", item.sent_b);
+  box.querySelector("#today-mp-check")?.addEventListener("click", (e) => {
+    const allOk =
+      allInputs.length > 0 &&
+      allInputs.every((inp) => normAnswer(inp.value) === normAnswer(inp.dataset.expected));
+    submitExerciseAnswer(step, allOk, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-mp-show")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
+  });
+  if (focus) allInputs[0]?.focus();
+}
+
+function renderSynonymNuanceStep(box, step, focus = false) {
+  const item = step.item || {};
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
+      ${todayMetaHtml(step)}
+      <div class="wb-prompt-sentence" id="today-syn-line" lang="de"></div>
+      <div class="sentence-uk">${escapeHtml(item.uk || "")} <span class="vdb-form-chip">${escapeHtml(item.cluster_title || "")}</span></div>
+      ${item.context_hint ? `<div class="panel-hint" style="margin-top:4px;">💡 Контекст: ${escapeHtml(item.context_hint)}</div>` : ""}
+      <div class="wb-choices-row" id="today-syn-choices"></div>
+      <div class="today-actions-row">
+        <button type="button" class="btn-primary" id="today-syn-check">Перевірити</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-syn-show">👁 Показати відповідь (помилка)</button>
+      </div>
+      <div id="today-step-feedback"></div>
+    </div>`;
+  const line = box.querySelector("#today-syn-line");
+  const parts = String(item.prompt_de || "").split(/\[\s*___\s*\]|___/);
+  line.appendChild(document.createTextNode(parts[0] || ""));
+  const inp = document.createElement("input");
+  inp.type = "text";
+  inp.className = "wb-inline-input";
+  inp.placeholder = "...";
+  inp.autocomplete = "off";
+  inp.style.width = `${Math.max(8, String(item.answer || "").length + 2)}ch`;
+  line.appendChild(inp);
+  line.appendChild(document.createTextNode(parts.slice(1).join("___") || ""));
+  const choicesWrap = box.querySelector("#today-syn-choices");
+  const options = Array.isArray(item.options) ? item.options : [];
+  const shuffled = window.DuApp.deterministicShuffle
+    ? window.DuApp.deterministicShuffle(options, item.id || item.prompt_de || "")
+    : options;
+  shuffled.forEach((opt) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "wb-choice-chip";
+    btn.textContent = String(opt);
+    btn.addEventListener("click", () => {
+      inp.value = String(opt);
+      inp.focus();
+    });
+    choicesWrap.appendChild(btn);
+  });
+  box.querySelector("#today-syn-check")?.addEventListener("click", (e) => {
+    if (!inp.value.trim()) {
+      showTodayStatus("Впиши синонім або обери варіант.");
+      return;
+    }
+    const ok = normAnswer(inp.value) === normAnswer(item.answer || "");
+    submitExerciseAnswer(step, ok, today.usedHint, e.currentTarget);
+  });
+  box.querySelector("#today-syn-show")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
+  });
+  if (focus) inp.focus();
+}
+
+function renderGenericExerciseStep(box, step, focus = false) {
+  const item = step.item || {};
+  const prompt =
+    item.prompt ||
+    item.prompt_de ||
+    item.de_template ||
+    item.de ||
+    item.base_de ||
+    item.full_de ||
+    item.uk ||
+    item.snippet ||
+    "";
+  const answer = item.answer || item.target_de || item.full_de || "";
+  box.innerHTML = `
+    <div class="today-step-card">
+      ${todayPendingNoteHtml()}
       ${todayMetaHtml(step)}
       ${
         prompt
           ? `<p class="today-sentence-de" lang="de">${escapeHtml(String(prompt).replace(/_{3,}/g, "_____"))}</p>`
           : `<p class="panel-hint">Формат «${escapeHtml(step.label || step.exercise_label || "вправа")}».</p>`
       }
+      ${item.uk ? `<p class="today-sentence-uk">🇺🇦 ${escapeHtml(item.uk)}</p>` : ""}
       <div class="panel-hint hidden" id="today-hint-text"></div>
-      ${revealHtml}
+      <div class="today-actions-row">
+        <button type="button" class="btn-primary" id="today-self-ok">✅ Я відповів правильно</button>
+        <button type="button" class="btn-secondary" id="today-generic-reveal">👁 Показати відповідь (зарахується як помилка)</button>
+        <button type="button" class="btn-secondary btn-sm" id="today-hint-btn">💡 Підказка</button>
+      </div>
       <div id="today-step-feedback"></div>
     </div>`;
   const customHint = answer ? `Перша літера відповіді: ${String(answer).trim().charAt(0)}…` : "";
   bindTodayHint(box, step, item, prompt || answer, customHint);
-  box.querySelector("#today-generic-reveal")?.addEventListener("click", () => {
-    step._revealed = true;
-    renderTodayStep(true);
-  });
   box.querySelector("#today-self-ok")?.addEventListener("click", (e) => {
     submitExerciseAnswer(step, true, today.usedHint, e.currentTarget);
   });
-  box.querySelector("#today-self-fail")?.addEventListener("click", (e) => {
-    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget);
+  box.querySelector("#today-generic-reveal")?.addEventListener("click", (e) => {
+    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
   });
-  if (focus) (box.querySelector("#today-generic-reveal") || box.querySelector("#today-self-ok"))?.focus();
+  if (focus) box.querySelector("#today-self-ok")?.focus();
 }
 
-async function submitExerciseAnswer(step, isCorrect, usedHint, button) {
+async function submitExerciseAnswer(step, isCorrect, usedHint, button, opts = {}) {
   if (today.saving) return;
   today.saving = true;
   const request = today.request;
   if (button) button.disabled = true;
   stopTodaySpeech();
   const item = step.item || {};
+  const revealed = Boolean(opts?.revealed);
+  const cleanOk = Boolean(isCorrect) && !revealed;
   const payload = {
     exercise_type:
       step.kind === "grammar" ? `grammar:${step.module_slug}:${step.sub_slug}` : step.exercise_key || "exercise",
-    is_correct: Boolean(isCorrect),
+    is_correct: cleanOk,
     module_slug: step.kind === "grammar" ? step.module_slug || "" : "",
     word_lemma: step.word_lemma || item.headword || item.answer_headword || item.word_lemma || "",
     grammar_tag:
@@ -2494,7 +2953,7 @@ async function submitExerciseAnswer(step, isCorrect, usedHint, button) {
         ? step.sub_title || step.grammar_tag || ""
         : step.grammar_tag || item.grammar_tag || "",
     item_key: step.item_key || item.item_key || "",
-    revealed: false,
+    revealed,
     log_error: true,
     same_screen_retry: false,
     used_hint: Boolean(usedHint),
@@ -2509,7 +2968,7 @@ async function submitExerciseAnswer(step, isCorrect, usedHint, button) {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     today.saving = false;
-    finishExerciseStep(step, isCorrect, usedHint, data.item_state || {});
+    finishExerciseStep(step, cleanOk, usedHint, data.item_state || {}, revealed);
     refreshReviewBadge();
   } catch (err) {
     if (request !== today.request) return;
@@ -2522,16 +2981,17 @@ async function submitExerciseAnswer(step, isCorrect, usedHint, button) {
   }
 }
 
-function finishExerciseStep(step, ok, usedHint, itemState) {
+function finishExerciseStep(step, ok, usedHint, itemState, revealed = false) {
   step._done = true;
   step._rawOk = Boolean(ok);
   step._usedHint = Boolean(usedHint);
+  step._revealed = Boolean(revealed);
   step._result = itemState || {};
   step._advanced =
     Number(itemState?.word_mastery_stage || 0) > Number(step.mastery_stage || 0);
   if (usedHint) today.stats.hints++;
   if (!ok) today.stats.wrong++;
-  if (!ok || usedHint) {
+  if (!ok || usedHint || revealed) {
     step._tailAdded = addTailStep(step, step.exercise_label || "Вправа");
   }
   renderTodayStep(true);
@@ -2541,14 +3001,21 @@ function renderDoneExerciseStep(box, step, focus = false) {
   const item = step.item || {};
   const rawOk = Boolean(step._rawOk);
   const usedHint = Boolean(step._usedHint);
-  const okClean = rawOk && !usedHint;
+  const revealed = Boolean(step._revealed);
+  const okClean = rawOk && !usedHint && !revealed;
   const cls = okClean ? "ok" : usedHint ? "warn" : "err";
   let title;
   if (okClean) title = "✅ Правильно!";
+  else if (revealed) title = "👁 Еталон показано — зараховано як помилку";
   else if (usedHint) title = "🟡 Відповідь із підказкою — не зараховано, повторимо в кінці сесії";
   else title = step.isTail ? "❌ Помилка — повторимо ще раз наступного разу" : "❌ Помилка — повторимо в кінці сесії";
-  const expected = item.answer || "";
-  const fullDe = item.full_de || (item.de_template ? String(item.de_template).replace(/___/g, expected) : "");
+  const expected = item.answer || item.target_de || "";
+  const fullDe =
+    item.full_de ||
+    item.target_de ||
+    item.step1_full ||
+    (item.sent_a && item.sent_b ? `${item.sent_a.full_de || ""} / ${item.sent_b.full_de || ""}` : "") ||
+    (item.de_template ? String(item.de_template).replace(/___/g, item.answer || "") : "");
   const note = item.note || (Array.isArray(item.notes) ? item.notes.slice(0, 2).join(" ") : "");
   const nextLabel = step._result?.next_review_label || "";
   box.innerHTML = `

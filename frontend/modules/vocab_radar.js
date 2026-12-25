@@ -352,7 +352,7 @@ window.DuApp = window.DuApp || {};
     const m = w.exercise_mastery;
     if (!m || !m.total_items) return "";
     if (m.stage === "mastered") {
-      return `<span class="item-status-badge status-passed" title="Усі доступні вправи по цьому слову виконано правильно">✅ ${m.passed_items}/${m.total_items}</span>`;
+      return `<span class="item-status-badge status-passed" title="Слово засвоєне за 4 кроками SRS; пройдено вправ: ${m.passed_items}/${m.total_items}">✅ Знаю · ${m.passed_items}/${m.total_items}</span>`;
     }
     if (m.stage === "zashkvar" && m.first_fail) {
       return `<button type="button" class="vdb-mastery-btn" data-ex-key="${esc(m.first_fail.exercise_key)}" data-item-key="${esc(m.first_fail.item_key)}" title="Клікни, щоб повторити помилку у «${esc(m.first_fail.exercise_label)}»">🔴 ${m.failed_items} помил. (${m.passed_items}/${m.total_items})</button>`;
@@ -735,8 +735,10 @@ window.DuApp = window.DuApp || {};
       synonyms_nuance: "11 · Синоніми та відтінки",
     };
 
+    const REMOVED_EX_LABELS = new Set(["triple_context", "mini_dialogue", "story_pack"]);
     const formatExLabel = (t) => {
       if (EX_LABELS[t]) return EX_LABELS[t];
+      if (REMOVED_EX_LABELS.has(String(t))) return "🗑 Видалена вправа";
       if (String(t).startsWith("grammar:")) {
         const parts = String(t).split(":");
         return `📚 Граматика · ${parts[1] || ""} / ${parts[2] || ""}`;
@@ -767,7 +769,16 @@ window.DuApp = window.DuApp || {};
           <ul class="complexity-list" style="margin-top:8px;">
             ${
               data.weak_tags.length
-                ? data.weak_tags.map((t) => `<li><b>${esc(t.grammar_tag)}</b> — помилок: ${t.errors} (із ${t.attempts})</li>`).join("")
+                ? data.weak_tags
+                    .map(
+                      (t, idx) =>
+                        `<li><b>${esc(t.grammar_tag)}</b> — помилок: ${t.errors} (із ${t.attempts})${
+                          t.target
+                            ? ` <button type="button" class="btn-secondary btn-sm radar-weak-btn" data-weak-idx="${idx}">Повторити →</button>`
+                            : ""
+                        }</li>`
+                    )
+                    .join("")
                 : "<li>Помилок за темами ще не зафіксовано 🎉</li>"
             }
           </ul>
@@ -789,6 +800,12 @@ window.DuApp = window.DuApp || {};
           : ""
       }
     `;
+    box.querySelectorAll(".radar-weak-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const row = (data.weak_tags || [])[Number(btn.dataset.weakIdx)];
+        if (row?.target) window.DuApp.jumpToTarget?.(row.target);
+      });
+    });
   }
 
   function initVocabRadarEvents() {
