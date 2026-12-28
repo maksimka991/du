@@ -8,6 +8,12 @@ from test_import import LibraryTestCase
 
 
 class WorkbenchAndArchitectureTests(LibraryTestCase):
+    def test_svg_favicon_is_served(self):
+        response = self.client.get("/static/favicon.svg")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("image/svg+xml", response.headers["content-type"])
+        self.assertIn("<svg", response.text)
+
     def test_vocab_sync_and_clean_spoken_lemma(self):
         sync_res = self.client.post("/api/words/sync")
         self.assertEqual(sync_res.status_code, 200)
@@ -360,3 +366,82 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertIn("headword,translation,level,de,uk,audio_de_normal", csv_text)
         cards = self.client.get("/api/cards").json()["cards"]
         self.assertIn(cards[0]["sentences"][0]["de"], csv_text)
+
+    def test_progress_import_rejects_bad_shapes_atomically_and_normalizes_utc(self):
+        card = self.client.get("/api/cards").json()["cards"][0]
+        card_id = card["id"]
+        self.assertEqual(
+            self.client.post(f"/api/review/{card_id}", json={"rating": "good"}).status_code,
+            200,
+        )
+        before = self.client.get("/api/progress/export").json()
+
+        malformed = {**before, "review_state": {"not": "a list"}}
+        rejected = self.client.post("/api/progress/import", json=malformed)
+        self.assertEqual(rejected.status_code, 400, rejected.text)
+        after = self.client.get("/api/progress/export").json()
+        for collection in ("review_state", "review_history", "item_progress", "error_log", "exercise_ratings"):
+            self.assertEqual(after[collection], before[collection], collection)
+
+        malformed_number = {**before, "review_state": [
+            {**before["review_state"][0], "mastery_stage": "not-a-number"}
+        ]}
+        rejected_number = self.client.post("/api/progress/import", json=malformed_number)
+        self.assertEqual(rejected_number.status_code, 400, rejected_number.text)
+        self.assertEqual(
+            self.client.get("/api/progress/export").json()["review_state"],
+            before["review_state"],
+        )
+
+        malformed_timestamp = {**before, "review_state": [
+            {**before["review_state"][0], "due_at": "tomorrow, probably"}
+        ]}
+        rejected_timestamp = self.client.post("/api/progress/import", json=malformed_timestamp)
+        self.assertEqual(rejected_timestamp.status_code, 400, rejected_timestamp.text)
+        self.assertEqual(
+            self.client.get("/api/progress/export").json()["review_state"],
+            before["review_state"],
+        )
+
+        shifted = {**before, "review_state": [
+            {**before["review_state"][0], "due_at": "2026-03-01T12:00:00+02:00"}
+        ]}
+        imported = self.client.post("/api/progress/import", json=shifted)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        normalized = self.client.get("/api/progress/export").json()["review_state"][0]["due_at"]
+        self.assertEqual(normalized, "2026-03-01T10:00:00+00:00")
+
+    def test_progress_import_skips_ambiguous_headword_fallback(self):
+        first = self.client.get("/api/cards").json()["cards"][0]
+        duplicate_pack = {
+            "pack_title": "Картка з однаковою лемою",
+            "category": "Інша категорія для мапінгу",
+            "cards": [{
+                "headword": first["headword"],
+                "translation": first["translation"],
+                "sentences": [{"level": "просте", "de": "Der Schlüssel ist da.", "uk": "Ключ тут."}],
+            }],
+        }
+        added = self.send(json.dumps(duplicate_pack))
+        self.assertEqual(added.status_code, 200, added.text)
+        backup = {
+            "version": 1,
+            "review_state": [{
+                "card_headword": first["headword"],
+                "card_category": "Категорія, якої немає",
+                "due_at": "2026-03-01T00:00:00+00:00",
+                "interval_minutes": 1440,
+                "recall_streak": 1,
+                "mastery_stage": 1,
+            }],
+        }
+        imported = self.client.post("/api/progress/import", json=backup)
+        self.assertEqual(imported.status_code, 200, imported.text)
+        self.assertEqual(imported.json()["import"]["skipped"], 1)
+        with closing(database.get_connection()) as conn:
+            rows = conn.execute(
+                "SELECT COUNT(*) FROM review_state WHERE card_id IN "
+                "(SELECT id FROM cards WHERE headword = ?)",
+                (first["headword"],),
+            ).fetchone()
+        self.assertEqual(rows[0], 0)

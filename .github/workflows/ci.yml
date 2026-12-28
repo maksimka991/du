@@ -23,3 +23,4 @@ jobs:
       - run: node --check frontend/modules/grammar_labs.js
       - run: node --check frontend/modules/vocab_radar.js
       - run: node --check frontend/modules/pip_and_export.js
+      - run: node --test tests/frontend_today.test.js

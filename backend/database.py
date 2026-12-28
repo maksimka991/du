@@ -1598,10 +1598,67 @@ def export_progress_payload() -> Dict[str, Any]:
     }
 
 
+def _progress_backup_rows(payload: Dict[str, Any], key: str) -> list[dict[str, Any]]:
+    rows = payload.get(key, [])
+    if rows is None:
+        return []
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError(f"Поле {key} має бути списком об'єктів.")
+    return rows
+
+
+def _normalize_backup_datetime(value: Any, field: str, fallback: str) -> str:
+    if value in (None, ""):
+        return fallback
+    if not isinstance(value, str):
+        raise ValueError(f"Поле {field} має містити дату й час у форматі ISO.")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(f"Некоректна дата у полі {field}.") from error
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc).isoformat(timespec="seconds")
+
+
 def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
     """Імпортує JSON-знімок прогресу, замінюючи поточні таблиці прогресу."""
-    if not isinstance(payload, dict) or int(payload.get("version") or 0) != 1:
+    if not isinstance(payload, dict):
+        raise ValueError("Файл прогресу має містити JSON-об'єкт.")
+    raw_version = payload.get("version")
+    if isinstance(raw_version, bool) or str(raw_version or "").strip() != "1":
         raise ValueError("Непідтримуваний формат файлу прогресу (очікується version: 1).")
+    collection_names = (
+        "review_state", "review_history", "item_progress", "error_log",
+        "exercise_ratings", "words", "cards",
+    )
+    backup_rows = {name: _progress_backup_rows(payload, name) for name in collection_names}
+    timestamp_fields = {
+        "review_state": ("due_at",),
+        "review_history": ("reviewed_at", "due_at"),
+        "item_progress": ("last_seen_at", "next_due_at"),
+        "error_log": ("created_at",),
+        "exercise_ratings": ("updated_at",),
+    }
+    for collection, fields in timestamp_fields.items():
+        for index, row in enumerate(backup_rows[collection]):
+            for field in fields:
+                if row.get(field) not in (None, ""):
+                    _normalize_backup_datetime(row[field], f"{collection}[{index}].{field}", "")
+    numeric_fields = {
+        "review_state": ("interval_minutes", "recall_streak", "mastery_stage"),
+        "item_progress": ("attempts", "correct_count", "fail_count", "streak"),
+        "cards": ("mastery_level",),
+    }
+    for collection, fields in numeric_fields.items():
+        for index, row in enumerate(backup_rows[collection]):
+            for field in fields:
+                if row.get(field) in (None, ""):
+                    continue
+                try:
+                    int(row[field])
+                except (TypeError, ValueError, OverflowError) as error:
+                    raise ValueError(f"Некоректне число у полі {collection}[{index}].{field}.") from error
     init_db()
     now_iso = datetime.now(timezone.utc).isoformat(timespec="seconds")
     stats = {
@@ -1638,10 +1695,7 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
             conn.execute("DELETE FROM error_log")
             conn.execute("DELETE FROM exercise_ratings")
 
-            for row in payload.get("review_state") or []:
-                if not isinstance(row, dict):
-                    stats["skipped"] += 1
-                    continue
+            for row in backup_rows["review_state"]:
                 cid = resolve_card(row)
                 if not cid:
                     stats["skipped"] += 1
@@ -1655,7 +1709,7 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                     """,
                     (
                         cid,
-                        str(row.get("due_at") or now_iso),
+                        _normalize_backup_datetime(row.get("due_at"), "review_state.due_at", now_iso),
                         int(row.get("interval_minutes") or 0),
                         int(row.get("recall_streak") or 0),
                         max(0, min(4, int(row.get("mastery_stage") or 0))),
@@ -1665,10 +1719,7 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                 )
                 stats["review_state"] += 1
 
-            for row in payload.get("review_history") or []:
-                if not isinstance(row, dict):
-                    stats["skipped"] += 1
-                    continue
+            for row in backup_rows["review_history"]:
                 cid = resolve_card(row)
                 rating = str(row.get("rating") or "")
                 if not cid or rating not in {"again", "hard", "good"}:
@@ -1679,15 +1730,15 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                     (
                         cid,
                         rating,
-                        str(row.get("reviewed_at") or now_iso),
-                        str(row.get("due_at") or now_iso),
+                        _normalize_backup_datetime(row.get("reviewed_at"), "review_history.reviewed_at", now_iso),
+                        _normalize_backup_datetime(row.get("due_at"), "review_history.due_at", now_iso),
                     ),
                 )
                 stats["review_history"] += 1
 
-            for row in payload.get("item_progress") or []:
+            for row in backup_rows["item_progress"]:
                 ex_type = str(row.get("exercise_type") or "") if isinstance(row, dict) else ""
-                if not isinstance(row, dict) or not row.get("item_key") or ex_type in REMOVED_EXERCISE_TYPES:
+                if not row.get("item_key") or ex_type in REMOVED_EXERCISE_TYPES:
                     stats["skipped"] += 1
                     continue
                 conn.execute(
@@ -1709,17 +1760,14 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                         max(0, int(row.get("fail_count") or 0)),
                         max(0, int(row.get("streak") or 0)),
                         1 if row.get("needs_review") else 0,
-                        str(row.get("last_seen_at") or now_iso),
-                        str(row.get("next_due_at") or now_iso),
+                        _normalize_backup_datetime(row.get("last_seen_at"), "item_progress.last_seen_at", now_iso),
+                        _normalize_backup_datetime(row.get("next_due_at"), "item_progress.next_due_at", now_iso),
                         str(row.get("resolution_state") or "none"),
                     ),
                 )
                 stats["item_progress"] += 1
 
-            for row in payload.get("error_log") or []:
-                if not isinstance(row, dict):
-                    stats["skipped"] += 1
-                    continue
+            for row in backup_rows["error_log"]:
                 conn.execute(
                     """
                     INSERT INTO error_log (exercise_type, module_slug, word_lemma, grammar_tag, is_correct, created_at)
@@ -1731,12 +1779,12 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                         str(row.get("word_lemma") or ""),
                         str(row.get("grammar_tag") or ""),
                         1 if row.get("is_correct") else 0,
-                        str(row.get("created_at") or now_iso),
+                        _normalize_backup_datetime(row.get("created_at"), "error_log.created_at", now_iso),
                     ),
                 )
                 stats["error_log"] += 1
 
-            for row in payload.get("exercise_ratings") or []:
+            for row in backup_rows["exercise_ratings"]:
                 if (
                     not isinstance(row, dict)
                     or not row.get("exercise_key")
@@ -1752,12 +1800,12 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                     (
                         str(row["exercise_key"])[:80],
                         str(row["rating"]),
-                        str(row.get("updated_at") or now_iso),
+                        _normalize_backup_datetime(row.get("updated_at"), "exercise_ratings.updated_at", now_iso),
                     ),
                 )
                 stats["exercise_ratings"] += 1
 
-            for row in payload.get("words") or []:
+            for row in backup_rows["words"]:
                 if not isinstance(row, dict) or not row.get("lemma"):
                     stats["skipped"] += 1
                     continue
@@ -1779,7 +1827,7 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                 else:
                     stats["skipped"] += 1
 
-            for row in payload.get("cards") or []:
+            for row in backup_rows["cards"]:
                 if not isinstance(row, dict) or not row.get("headword"):
                     stats["skipped"] += 1
                     continue

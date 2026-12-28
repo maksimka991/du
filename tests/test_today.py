@@ -1,3 +1,4 @@
+import json
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
@@ -200,6 +201,39 @@ class TodaySessionTests(LibraryTestCase):
         self.assertEqual(offsets[1]["count"], 1)
         self.assertEqual(offsets[2]["label"], "через 2 дні")
         self.assertEqual(offsets[2]["count"], 1)
+
+    def test_due_word_count_uses_same_lemma_dedup_as_session(self):
+        headword = "der Schlüssel"
+        duplicate_pack = {
+            "pack_title": "Дублікат для перевірки лічильника",
+            "category": "Інша категорія",
+            "cards": [{
+                "headword": headword,
+                "translation": "ключ",
+                "sentences": [{
+                    "level": "просте",
+                    "de": "Der Schlüssel ist hier.",
+                    "uk": "Ключ тут.",
+                }],
+            }],
+        }
+        response = self.send(json.dumps(duplicate_pack))
+        self.assertEqual(response.status_code, 200, response.text)
+
+        counts = self.client.get("/api/today/counts").json()["counts"]
+        unique_due_lemmas = {
+            normalize_lemma(card["headword"])
+            for card in self.client.get("/api/cards").json()["cards"]
+        }
+        self.assertEqual(counts["due_words"], len(unique_due_lemmas))
+
+        session = self.client.get("/api/today/session?limit=30").json()
+        selected = [
+            normalize_lemma(item.get("headword") or item.get("word_lemma") or "")
+            for item in session["items"]
+            if item.get("source") == "due_word"
+        ]
+        self.assertEqual(len(selected), len(set(selected)))
 
     def test_limit_15_and_allow_early_tail_rating(self):
         payload = self.client.get("/api/today/session?limit=15").json()

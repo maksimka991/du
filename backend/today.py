@@ -90,7 +90,9 @@ def _collect_state(now: datetime) -> dict[str, Any]:
         ).fetchall()
 
     due_word_lemmas = {normalize_lemma(r["headword"]) for r in due_word_rows if r["headword"]}
-    due_word_count = len(due_word_rows)
+    # Session selection de-duplicates due cards by normalized lemma. Keep the
+    # badge/count on the same unit so duplicate imported cards do not inflate it.
+    due_word_count = len(due_word_lemmas)
 
     def _not_due_word(row: dict[str, Any]) -> bool:
         lemma = normalize_lemma(row.get("word_lemma") or "")
