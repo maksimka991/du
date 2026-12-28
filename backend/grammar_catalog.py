@@ -11,6 +11,7 @@ from typing import Any
 COLLOCATION_ITEMS: list[dict[str, Any]] = [
     {
         "id": "col_1",
+        "level": "A2",
         "de_template": "Bei der Prüfung habe ich nur einen kleinen Fehler ___.",
         "answer": "gemacht",
         "lemma_hint": "",
@@ -22,6 +23,7 @@ COLLOCATION_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "col_2",
+        "level": "A2",
         "de_template": "Er hatte ___ und musste eine hohe Strafe bezahlen.",
         "answer": "Pech",
         "lemma_hint": "",
@@ -33,6 +35,7 @@ COLLOCATION_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "col_3",
+        "level": "B1",
         "de_template": "Wenn du genug übst, wirst du die Prüfung sicher ___.",
         "answer": "schaffen",
         "lemma_hint": "",
@@ -44,6 +47,7 @@ COLLOCATION_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "col_4",
+        "level": "A2",
         "de_template": "Bitte sag mir sofort ___, wenn du am Flughafen bist.",
         "answer": "Bescheid",
         "lemma_hint": "",
@@ -55,17 +59,19 @@ COLLOCATION_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "col_5",
-        "de_template": "Wir müssen nicht rennen, wir können uns ruhig Zeit ___.",
+        "level": "A2",
+        "de_template": "Wir müssen nicht rennen. Wir können uns ruhig Zeit ___.",
         "answer": "lassen",
         "lemma_hint": "",
         "choices": ["lassen", "geben", "nehmen", "halten"],
-        "uk": "Нам не треба бігти, ми можемо спокійно не поспішати.",
+        "uk": "Нам не треба бігти. Ми можемо спокійно не поспішати.",
         "grammar_tag": "Колокація: sich Zeit lassen",
         "word_lemma": "sich Zeit lassen",
         "note": "sich (Dativ: mir/dir/uns) Zeit lassen (список 17.07) — не поспішати.",
     },
     {
         "id": "col_6",
+        "level": "A2",
         "de_template": "Mit wem ___ du gerade am Telefon?",
         "answer": "sprichst",
         "lemma_hint": "",
@@ -149,6 +155,7 @@ MINI_DIALOGUES: list[dict[str, Any]] = [
 CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
     {
         "id": "rmx_1",
+        "level": "A2",
         "base_de": "Der Anwalt braucht heute deine Hilfe.",
         "base_uk": "Адвокатові сьогодні потрібна твоя допомога.",
         "task": "Зроби множину: «Обидва адвокати...»",
@@ -161,6 +168,7 @@ CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "rmx_2",
+        "level": "A2",
         "base_de": "Ich gebe dir meinen Schlüssel.",
         "base_uk": "Я даю тобі свій ключ.",
         "task": "Заміни підмет на «ти»: «Ти даєш мені свій ключ.»",
@@ -173,6 +181,7 @@ CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "rmx_3",
+        "level": "A2",
         "base_de": "Ich telefoniere lange mit meinen Schwiegereltern.",
         "base_uk": "Я довго розмовляю телефоном зі своїми тестем і тещею.",
         "task": "Перенеси у минулий час Perfekt («Учора я довго розмовляв...»)",
@@ -185,6 +194,7 @@ CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "rmx_4",
+        "level": "A2",
         "base_de": "Wir fahren im Sommer in die Niederlande.",
         "base_uk": "Влітку ми їдемо в Нідерланди (Wohin?).",
         "task": "Зміни напрямок на місцезнаходження (Wo?): «Ми зараз у Нідерландах»",
@@ -197,6 +207,7 @@ CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "rmx_5",
+        "level": "B1",
         "base_de": "Wir fahren bald in den Urlaub los.",
         "base_uk": "Ми скоро вирушаємо у відпустку.",
         "task": "Зроби підрядне речення після «Ich freue mich darauf, dass ...»",
@@ -212,6 +223,7 @@ CONTEXT_REMIX_ITEMS: list[dict[str, Any]] = [
 MINIMAL_PAIRS_ITEMS: list[dict[str, Any]] = [
     {
         "id": "mp_1",
+        "level": "A2",
         "title": "liegen vs legen",
         "grammar_tag": "Wechselpräpositionen: liegen vs legen",
         "word_lemma": "liegen",
@@ -231,6 +243,7 @@ MINIMAL_PAIRS_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "mp_2",
+        "level": "A2",
         "title": "stehen vs stellen",
         "grammar_tag": "Wechselpräpositionen: stehen vs stellen",
         "word_lemma": "stellen",
@@ -250,6 +263,7 @@ MINIMAL_PAIRS_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "mp_3",
+        "level": "A2",
         "title": "die Niederlande (куди / де)",
         "grammar_tag": "Країни у множині: Wo vs Wohin",
         "word_lemma": "die Niederlande",
@@ -269,6 +283,7 @@ MINIMAL_PAIRS_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "mp_4",
+        "level": "B1",
         "title": "sich freuen: auf vs über",
         "grammar_tag": "Керування: sich freuen auf vs über",
         "word_lemma": "sich freuen auf",
@@ -288,25 +303,27 @@ MINIMAL_PAIRS_ITEMS: list[dict[str, Any]] = [
     },
     {
         "id": "mp_5",
+        "level": "A2",
         "title": "aufmachen vs anmachen",
         "grammar_tag": "Префікси: aufmachen vs anmachen",
         "word_lemma": "aufmachen",
         "sent_a": {
-            "template": "Es ist warm hier, ich mache das Fenster ___.",
+            "template": "Es ist warm hier. Ich mache das Fenster ___.",
             "answers": ["auf"],
-            "full_de": "Es ist warm hier, ich mache das Fenster auf.",
-            "uk": "Тут тепло, я відчиню вікно.",
+            "full_de": "Es ist warm hier. Ich mache das Fenster auf.",
+            "uk": "Тут тепло. Я відчиню вікно.",
         },
         "sent_b": {
-            "template": "Es ist dunkel und kalt, ich mache die Heizung ___.",
+            "template": "Es ist dunkel und kalt. Ich mache die Heizung ___.",
             "answers": ["an"],
-            "full_de": "Es ist dunkel und kalt, ich mache die Heizung an.",
-            "uk": "Темно й холодно, я увімкну опалення.",
+            "full_de": "Es ist dunkel und kalt. Ich mache die Heizung an.",
+            "uk": "Темно й холодно. Я увімкну опалення.",
         },
         "note": "Вікна, двері, пляшки: aufmachen ↔ zumachen. Світло, опалення, техніка: anmachen ↔ ausmachen.",
     },
     {
         "id": "mp_6",
+        "level": "A2",
         "title": "günstig vs billig",
         "grammar_tag": "Відтінки прикметників: günstig vs billig",
         "word_lemma": "günstig",
@@ -1856,10 +1873,10 @@ GRAMMAR_LABS: dict[str, dict[str, Any]] = {
                     },
                     {
                         "id": "pronouns_reflexive_akk_vs_dat_pair_02",
-                        "prompt": "Lass ___ doch etwas Zeit, wir müssen uns nicht beeilen.",
+                        "prompt": "Lass ___ doch etwas Zeit! Wir müssen uns nicht beeilen.",
                         "answer": "dir",
                         "choices": ["dir", "dich", "deiner"],
-                        "uk": "Та не поспішай (дай собі трохи часу), нам не треба квапитися.",
+                        "uk": "Та не поспішай (дай собі трохи часу)! Нам не треба квапитися.",
                         "note": "sich Zeit lassen: Zeit стоїть в Akkusativ, тому «собі» (du) → Dativ: dir!",
                     },
                     {

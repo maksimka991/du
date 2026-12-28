@@ -367,6 +367,60 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         cards = self.client.get("/api/cards").json()["cards"]
         self.assertIn(cards[0]["sentences"][0]["de"], csv_text)
 
+    def test_static_content_quality_levels_and_category_filtering(self):
+        import re
+        from backend import grammar_catalog as gc
+
+        allowed_levels = {"A1", "A2", "B1"}
+        comma_splice_re = re.compile(r",\s+(ich|wir|du|er|sie|es|man|ihr)\s+[a-zäöüß]+", re.IGNORECASE)
+        sub_conj_re = re.compile(
+            r"\b(weil|dass|obwohl|wenn|bevor|damit|als|da|ob|falls|während|nachdem|sobald|sodass|deshalb|trotzdem|denn|aber|oder|und|sonst)\b",
+            re.IGNORECASE,
+        )
+
+        for name, items in [
+            ("collocations", gc.COLLOCATION_ITEMS),
+            ("remix", gc.CONTEXT_REMIX_ITEMS),
+            ("minimal_pairs", gc.MINIMAL_PAIRS_ITEMS),
+            ("synonyms", ee.SYNONYM_NUANCE_ITEMS),
+        ]:
+            for it in items:
+                self.assertIn(it.get("level"), allowed_levels, f"Missing/invalid level in {name}/{it.get('id')}")
+
+        # Усі колокації мають валідні choices і без comma splice
+        for it in gc.COLLOCATION_ITEMS:
+            self.assertIn(it["answer"], it["choices"])
+            self.assertEqual(len(it["choices"]), len(set(it["choices"])))
+            full = it["de_template"].replace("___", it["answer"])
+            if comma_splice_re.search(full):
+                self.assertRegex(full, sub_conj_re, f"Comma splice in {it['id']}: {full}")
+
+        # Усі синоніми: answer в options, кожен option пояснений у nuances, без comma splice
+        for it in ee.SYNONYM_NUANCE_ITEMS:
+            opts = it["options"]
+            self.assertIn(it["answer"], opts)
+            self.assertEqual(len(opts), len(set(opts)))
+            nuance_blob = " ".join(n["word"].lower() for n in it.get("nuances", []))
+            for opt in opts:
+                base = opt.lower()
+                self.assertTrue(
+                    base in nuance_blob or base.rstrip("erns") in nuance_blob,
+                    f"Option {opt!r} missing from nuances in {it['id']}",
+                )
+            if comma_splice_re.search(it["full_de"]):
+                self.assertRegex(it["full_de"], sub_conj_re, f"Comma splice in {it['id']}: {it['full_de']}")
+
+        # Фільтр категорій чесно звужує статичні вправи, а не повертає повний список
+        self.client.post("/api/words/sync")
+        all_ex = self.client.get("/api/exercises/context?smart=false").json()["exercises"]
+        cat_ex = self.client.get(
+            "/api/exercises/context?smart=false&category=Дієслова%20з%20керуванням%20·%20Прийменникові"
+        ).json()["exercises"]
+        self.assertLess(len(cat_ex["cloze_collocation"]), len(all_ex["cloze_collocation"]))
+        self.assertLess(len(cat_ex["context_remix"]), len(all_ex["context_remix"]))
+        self.assertLess(len(cat_ex["minimal_pairs"]), len(all_ex["minimal_pairs"]))
+        self.assertLess(len(cat_ex["synonyms_nuance"]), len(all_ex["synonyms_nuance"]))
+
     def test_progress_import_rejects_bad_shapes_atomically_and_normalizes_utc(self):
         card = self.client.get("/api/cards").json()["cards"][0]
         card_id = card["id"]

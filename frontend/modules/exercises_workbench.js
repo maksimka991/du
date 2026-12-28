@@ -656,7 +656,23 @@ window.DuApp = window.DuApp || {};
     const tabMeta = EXERCISE_TABS.find((t) => t.key === wb.activeKey) || EXERCISE_TABS[0];
     const items = currentItems();
     if (!items.length) {
-      stage.innerHTML = `<p class="panel-hint">Немає завдань для цього фільтра. Оберіть «Усі картки бази».</p>`;
+      stage.innerHTML = `
+        <div class="vdb-empty-state">
+          <p class="panel-hint">Для обраної категорії в цій вправі немає відповідних завдань.</p>
+          ${
+            wb.category !== "all"
+              ? `<button type="button" class="btn-secondary btn-sm" id="wb-reset-cat-btn" style="margin-top:8px;">🔄 Показати всі картки бази</button>`
+              : ""
+          }
+        </div>`;
+      stage.querySelector("#wb-reset-cat-btn")?.addEventListener("click", () => {
+        wb.category = "all";
+        const sel = document.getElementById("wb-category-filter");
+        if (sel) sel.value = "all";
+        wb.idxByKey = {};
+        saveWbPositions(wb.idxByKey);
+        loadWorkbenchData();
+      });
       return;
     }
     const idx = currentIndex();

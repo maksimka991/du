@@ -246,16 +246,16 @@ SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
         "id": "syn_4",
         "cluster_title": "Дешевий vs Вигідний",
         "level": "A2",
-        "prompt_de": "Das Hotel ist sehr gemütlich und trotzdem wirklich [ ___ ].",
-        "full_de": "Das Hotel ist sehr gemütlich und trotzdem wirklich günstig.",
-        "uk": "Готель дуже затишний і водночас справді вигідний за ціною.",
-        "context_hint": "Позитивна оцінка: хороша якість за розумні гроші.",
+        "prompt_de": "Das Hotel hat einen tollen Service und ist trotzdem wirklich [ ___ ].",
+        "full_de": "Das Hotel hat einen tollen Service und ist trotzdem wirklich günstig.",
+        "uk": "Готель має чудовий сервіс і водночас справді вигідний за ціною.",
+        "context_hint": "Позитивна оцінка: висока якість за розумні гроші (співвідношення ціна/якість).",
         "options": ["günstig", "billig", "teuer"],
         "answer": "günstig",
-        "explanation": "«günstig» завжди має позитивний відтінок (вигідно, хороша ціна/якість), а «billig» часто натякає на «дешевку».",
+        "explanation": "Коли хвалимо хороше співвідношення ціни та якості, зазвичай кажуть «günstig» (вигідно), тоді як «billig» часто має відтінок дешевизни або нижчої якості.",
         "nuances": [
-            {"word": "günstig", "note": "вигідний за ціною, доступний (позитивний відтінок)"},
-            {"word": "billig", "note": "просто дешевий; часто з відтінком «низької якості»"},
+            {"word": "günstig", "note": "вигідний за ціною, доступний (зазвичай позитивна оцінка ціна/якість)"},
+            {"word": "billig", "note": "просто дешевий; нерідко з відтінком «низької якості»"},
             {"word": "teuer", "note": "дорогий (антонім)"},
         ],
     },
@@ -263,9 +263,9 @@ SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
         "id": "syn_5",
         "cluster_title": "Важкий vs Складний",
         "level": "A2",
-        "prompt_de": "Mein Koffer ist so [ ___ ], ich kann ihn kaum tragen!",
-        "full_de": "Mein Koffer ist so schwer, ich kann ihn kaum tragen!",
-        "uk": "Моя валіза така важка, я ледь можу її нести!",
+        "prompt_de": "Mein Koffer ist so [ ___ ]! Ich kann ihn kaum tragen.",
+        "full_de": "Mein Koffer ist so schwer! Ich kann ihn kaum tragen.",
+        "uk": "Моя валіза така важка! Я ледь можу її нести.",
         "context_hint": "Йдеться про фізичну вагу предмета.",
         "options": ["schwer", "schwierig", "stark"],
         "answer": "schwer",
@@ -280,18 +280,18 @@ SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
         "id": "syn_6",
         "cluster_title": "Дивитися / Розглядати / Оглядати",
         "level": "A2",
-        "prompt_de": "Im Urlaub möchten wir die alte Kirche und das Museum [ ___ ].",
-        "full_de": "Im Urlaub möchten wir die alte Kirche und das Museum besichtigen.",
-        "uk": "У відпустці ми хочемо оглянути стару церкву та музей.",
-        "context_hint": "Туризм: відвідування й огляд визначних пам'яток.",
-        "options": ["besichtigen", "gucken", "sehen", "fernsehen"],
+        "prompt_de": "Im Urlaub möchten wir die alte Kirche und das Museum mit einer Führung [ ___ ].",
+        "full_de": "Im Urlaub möchten wir die alte Kirche und das Museum mit einer Führung besichtigen.",
+        "uk": "У відпустці ми хочемо оглянути стару церкву та музей з екскурсією.",
+        "context_hint": "Туризм: цілеспрямований огляд визначних пам'яток з екскурсією.",
+        "options": ["besichtigen", "gucken", "fernsehen"],
         "answer": "besichtigen",
-        "explanation": "Для пам'яток, музеїв, замків чи огляду квартири в німецькій є точне дієслово «besichtigen».",
+        "explanation": "Для пам'яток, музеїв, замків з екскурсією чи огляду квартири в німецькій вживають точне дієслово «besichtigen».",
         "nuances": [
-            {"word": "besichtigen", "note": "оглядати пам'ятки, місто, музей або квартиру"},
+            {"word": "besichtigen", "note": "оглядати пам'ятки, місто, музей або квартиру (часто з екскурсією)"},
             {"word": "anschauen", "note": "уважно дивитися / розглядати (фільм, фото, вітрину)"},
             {"word": "gucken", "note": "розмовне «глянути / подивитися» (Guck mal!)"},
-            {"word": "sehen", "note": "бачити взагалі (зором)"},
+            {"word": "fernsehen", "note": "дивитися телевізор"},
         ],
     },
     {
@@ -332,9 +332,9 @@ SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
         "id": "syn_9",
         "cluster_title": "Тихий vs Спокійний",
         "level": "A2",
-        "prompt_de": "Sprich bitte etwas [ ___ ], das Baby schläft gerade!",
-        "full_de": "Sprich bitte etwas leiser, das Baby schläft gerade!",
-        "uk": "Говори, будь ласка, трохи тихіше, дитина зараз спить!",
+        "prompt_de": "Sprich bitte etwas [ ___ ]! Das Baby schläft gerade.",
+        "full_de": "Sprich bitte etwas leiser! Das Baby schläft gerade.",
+        "uk": "Говори, будь ласка, трохи тихіше! Дитина зараз спить.",
         "context_hint": "Йдеться саме про гучність голосу / звуку.",
         "options": ["leiser", "ruhiger", "langsamer"],
         "answer": "leiser",
@@ -375,22 +375,22 @@ SYNONYM_NUANCE_ITEMS: list[dict[str, Any]] = [
         "explanation": "Коли йдеться про історію, новини чи переказ подій — вживаємо «erzählen» (+ Dativ: mir erzählen).",
         "nuances": [
             {"word": "erzählen", "note": "розповідати історію, подію, новини (jemandem etwas erzählen)"},
-            {"word": "sagen", "note": "сказати конкретну фразу / думку / правду"},
             {"word": "sprechen", "note": "розмовляти (mit + Dat) або володіти мовою (Deutsch sprechen)"},
             {"word": "telefonieren", "note": "розмовляти саме телефоном"},
+            {"word": "fragen", "note": "питати, ставити запитання (не розповідати)"},
         ],
     },
     {
         "id": "syn_12",
         "cluster_title": "Негайно / Скоро / Пізніше",
         "level": "A2",
-        "prompt_de": "Ich habe gerade keine Zeit, ich rufe dich [ ___ ] zurück.",
-        "full_de": "Ich habe gerade keine Zeit, ich rufe dich später zurück.",
-        "uk": "Я зараз не маю часу, передзвоню тобі пізніше.",
+        "prompt_de": "Ich habe gerade keine Zeit. Ich rufe dich [ ___ ] zurück.",
+        "full_de": "Ich habe gerade keine Zeit. Ich rufe dich später zurück.",
+        "uk": "Я зараз не маю часу. Передзвоню тобі пізніше.",
         "context_hint": "Не зараз, а через деякий час по тому.",
-        "options": ["später", "sofort", "immer"],
+        "options": ["später", "sofort", "bald"],
         "answer": "später",
-        "explanation": "«später» означає «пізніше», тоді як «sofort» — «негайно, цієї ж миті».",
+        "explanation": "«später» означає «пізніше» (після певного часу), «sofort» — «негайно», а «bald» — «незабаром / скоро».",
         "nuances": [
             {"word": "sofort", "note": "негайно, прямо зараз, без затримки"},
             {"word": "bald", "note": "незабаром, скоро (через кілька днів/тижнів або найближчим часом)"},
@@ -658,12 +658,54 @@ def find_grammar_target_by_tag(grammar_tag: str) -> Optional[dict[str, Any]]:
     return None
 
 
+def _filter_static_items_by_cards(
+    items: list[dict[str, Any]],
+    cards: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Звужує статичний список вправ до елементів, що стосуються карток обраної категорії."""
+    card_lemmas: set[str] = set()
+    card_bare_words: set[str] = set()
+    for c in cards:
+        hw = str(c.get("headword") or "")
+        nl = normalize_lemma(hw).lower()
+        if nl:
+            card_lemmas.add(nl)
+        bare = re.sub(r"^(der|die|das|sich)\s+", "", str(c.get("spoken_lemma") or hw), flags=re.IGNORECASE).strip().lower()
+        if len(bare) >= 3:
+            card_bare_words.add(bare)
+    if not card_lemmas and not card_bare_words:
+        return []
+
+    filtered: list[dict[str, Any]] = []
+    for it in items:
+        item_lemma = normalize_lemma(str(it.get("word_lemma") or "")).lower()
+        if item_lemma and item_lemma in card_lemmas:
+            filtered.append(it)
+            continue
+        blob_parts = [
+            str(it.get("word_lemma") or ""),
+            str(it.get("answer") or ""),
+            str(it.get("full_de") or ""),
+            str(it.get("de_template") or ""),
+            str(it.get("base_de") or ""),
+            str(it.get("target_de") or ""),
+            str((it.get("sent_a") or {}).get("full_de") or ""),
+            str((it.get("sent_b") or {}).get("full_de") or ""),
+            " ".join(str(o) for o in (it.get("options") or [])),
+        ]
+        blob_tokens = {t.lower() for t in re.findall(r"[A-Za-zÄÖÜäöüß]+", " ".join(blob_parts))}
+        if blob_tokens & card_bare_words:
+            filtered.append(it)
+    return filtered
+
+
 def build_context_exercises(
     category: Optional[str] = None,
     ladder: bool = False,
     smart_sort: bool = True,
 ) -> dict[str, Any]:
-    cards = get_all_cards(category=category if category and category != "all" else None)
+    is_filtered_category = bool(category and category != "all")
+    cards = get_all_cards(category=category if is_filtered_category else None)
     pairs = _order_cards(cards, ladder=ladder)
     vocab_forms, pronoun_forms = _load_user_vocab_forms()
     # Базові відмінкові форми артиклів/займенників — дозволяємо в Cloze ТІЛЬКИ якщо вони є у словнику користувача
@@ -871,18 +913,23 @@ def build_context_exercises(
             "notes": sent.get("complexity_notes", []),
         })
 
+    collocations = _filter_static_items_by_cards(COLLOCATION_ITEMS, cards) if is_filtered_category else COLLOCATION_ITEMS
+    remixes = _filter_static_items_by_cards(CONTEXT_REMIX_ITEMS, cards) if is_filtered_category else CONTEXT_REMIX_ITEMS
+    minimal_pairs = _filter_static_items_by_cards(MINIMAL_PAIRS_ITEMS, cards) if is_filtered_category else MINIMAL_PAIRS_ITEMS
+    synonyms = _filter_static_items_by_cards(SYNONYM_NUANCE_ITEMS, cards) if is_filtered_category else SYNONYM_NUANCE_ITEMS
+
     raw_exercises = {
         "cloze_grammar": cloze_grammar,
         "cloze_audio": cloze_audio,
-        "cloze_collocation": COLLOCATION_ITEMS,
+        "cloze_collocation": collocations,
         "order_full": order_full,
         "order_clause": order_clause,
         "vanishing": vanishing,
         "skeleton": skeleton,
         "audio_zoom": audio_zoom,
-        "context_remix": CONTEXT_REMIX_ITEMS,
-        "minimal_pairs": MINIMAL_PAIRS_ITEMS,
-        "synonyms_nuance": SYNONYM_NUANCE_ITEMS,
+        "context_remix": remixes,
+        "minimal_pairs": minimal_pairs,
+        "synonyms_nuance": synonyms,
     }
 
     progress_map = get_item_progress_map()
