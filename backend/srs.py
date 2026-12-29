@@ -12,17 +12,16 @@ STAGE_INTERVALS = {
 }
 MAX_MASTERED_INTERVAL = 60 * DAY_MINUTES
 
-# Групи глибини володіння словом (1 — впізнавання, 4 — активне мовлення)
+# Групи глибини володіння словом (1 — впізнавання карткою, 2 — форма/контекст, 3 — порядок/перебудова, 4 — активне мовлення UA→DE)
 STAGE_GROUP_EXERCISES = {
-    1: {"audio_zoom"},
-    2: {"cloze_grammar", "cloze_audio", "cloze_collocation", "minimal_pairs"},
-    3: {"order_full", "order_clause", "vanishing", "context_remix"},
-    4: {"skeleton"},
+    1: set(),
+    2: {"cloze_grammar", "cloze_audio", "cloze_collocation", "minimal_pairs", "synonyms_nuance"},
+    3: {"order_full", "order_clause", "context_remix"},
+    4: set(),
 }
 EXERCISE_GROUPS = {
     ex: group for group, names in STAGE_GROUP_EXERCISES.items() for ex in names
 }
-EXERCISE_GROUPS.update({"synonyms_nuance": 2})
 
 
 def exercise_group(exercise_type: str) -> int:

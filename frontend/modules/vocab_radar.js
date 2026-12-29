@@ -724,18 +724,15 @@ window.DuApp = window.DuApp || {};
     const EX_LABELS = {
       cloze_grammar: "1 · Cloze: Граматика",
       cloze_audio: "2 · Аудіо-Cloze",
-      cloze_collocation: "3 · Колокації",
-      order_full: "4 · Конструктор Satzklammer",
-      order_clause: "5 · Хвіст після сполучника",
-      vanishing: "6 · Розчинення речення",
-      skeleton: "7 · Кістяк речення",
-      audio_zoom: "8 · Аудіо-зум",
-      context_remix: "9 · Перебудова (Remix)",
-      minimal_pairs: "10 · Речення-близнюки",
-      synonyms_nuance: "11 · Синоніми та відтінки",
+      order_full: "3 · Конструктор Satzklammer",
+      order_clause: "4 · Хвіст після сполучника",
+      cloze_collocation: "5 · Колокації",
+      context_remix: "6 · Перебудова (Remix)",
+      minimal_pairs: "7 · Речення-близнюки",
+      synonyms_nuance: "8 · Синоніми та відтінки",
     };
 
-    const REMOVED_EX_LABELS = new Set(["triple_context", "mini_dialogue", "story_pack"]);
+    const REMOVED_EX_LABELS = new Set(["triple_context", "mini_dialogue", "story_pack", "vanishing", "skeleton", "audio_zoom"]);
     const formatExLabel = (t) => {
       if (EX_LABELS[t]) return EX_LABELS[t];
       if (REMOVED_EX_LABELS.has(String(t))) return "🗑 Видалена вправа";

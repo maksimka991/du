@@ -1,21 +1,18 @@
 /* ==========================================================================
-   МОДУЛЬ 1: КОМБАЙН КОНТЕКСТНИХ ВПРАВ (11 активних підвкладок + Драбинка)
+   МОДУЛЬ 1: КОМБАЙН КОНТЕКСТНИХ ВПРАВ (8 перевірюваних вправ: 4 універсальні + 4 тематичні)
    ========================================================================== */
 window.DuApp = window.DuApp || {};
 
 (function () {
   const EXERCISE_TABS = [
-    { key: "cloze_grammar", label: "1 · Cloze: Граматика", desc: "Впиши або обери правильний артикль, займенник або форму дієслова в реченні." },
-    { key: "cloze_audio", label: "2 · Аудіо-Cloze", desc: "Прослухай речення і впиши на слух пропущену форму ключового слова." },
-    { key: "cloze_collocation", label: "3 · Колокації", desc: "Стійкі пари іменник + дієслово (einen Fehler machen, Pech haben, Bescheid sagen...)." },
-    { key: "order_full", label: "4 · Конструктор Satzklammer", desc: "Збери німецьке речення з окремих слів (перше слово з малої літери, без підказок)." },
-    { key: "order_clause", label: "5 · Хвіст після сполучника", desc: "Перша частина й сполучник (weil, damit, obwohl, dass, wenn) вже є — збери другу частину!" },
-    { key: "vanishing", label: "6 · Розчинення речення", desc: "4 кроки запам'ятовування конструкції: Повне → Без рамки → Якорі → По пам'яті." },
-    { key: "skeleton", label: "7 · Кістяк речення", desc: "Переклад з української за допомогою словникових початкових форм (усно або чернеткою)." },
-    { key: "audio_zoom", label: "8 · Аудіо-зум", desc: "Розуміння на слух сходинками: 1.0x без тексту → 0.8x → Німецький текст → Переклад і розбір." },
-    { key: "context_remix", label: "9 · Перебудова (Remix)", desc: "Зміни один параметр (множина, особа, час, Wo↔Wohin) і заповни слова, які зазнали змін." },
-    { key: "minimal_pairs", label: "10 · Речення-близнюки", desc: "Два схожі речення поруч для розрізнення пар-пасток (liegen/legen, in die/in den, günstig/billig)." },
-    { key: "synonyms_nuance", label: "11 · Синоніми та відтінки", desc: "Обери точний синонім за контекстом (Ding / Sache / Gegenstand / Objekt, billig / günstig, schwer / schwierig...)." },
+    { key: "cloze_grammar", label: "1 · Cloze: Граматика", desc: "Універсальна (для кожного слова): впиши правильний артикль, займенник або форму дієслова в реченні." },
+    { key: "cloze_audio", label: "2 · Аудіо-Cloze", desc: "Універсальна (для кожного слова): прослухай речення і впиши на слух пропущену форму ключового слова." },
+    { key: "order_full", label: "3 · Конструктор Satzklammer", desc: "Універсальна (для кожного слова): збери німецьке речення з окремих слів (перше слово з малої літери)." },
+    { key: "order_clause", label: "4 · Хвіст після сполучника", desc: "Універсальна (для складних речень): перша частина й сполучник (weil, damit, obwohl, dass, wenn) вже є — збери другу частину!" },
+    { key: "cloze_collocation", label: "5 · Колокації", desc: "Тематична (пастки): стійкі пари іменник + дієслово (einen Fehler machen, Pech haben, Bescheid sagen...)." },
+    { key: "context_remix", label: "6 · Перебудова (Remix)", desc: "Тематична: зміни один параметр (множина, особа, час, Wo↔Wohin) і заповни слова, які зазнали змін." },
+    { key: "minimal_pairs", label: "7 · Речення-близнюки", desc: "Тематична (пастки): два схожі речення поруч для розрізнення пар-пасток (liegen/legen, in die/in den, günstig/billig)." },
+    { key: "synonyms_nuance", label: "8 · Синоніми та відтінки", desc: "Тематична (пастки): обери точний синонім за контекстом (Ding / Sache / Gegenstand / Objekt, billig / günstig, schwer / schwierig...)." },
   ];
 
   const RATINGS_STORAGE_KEY = "du_exercise_ratings_v1";
@@ -287,8 +284,6 @@ window.DuApp = window.DuApp || {};
     ladder: false,
     smart: true,
     category: "all",
-    vanishingStep: 0,
-    zoomStep: 0,
     orderPicked: [],
     loadReqId: 0,
     canAdvanceOnEnter: false,
@@ -540,8 +535,6 @@ window.DuApp = window.DuApp || {};
       btn.innerHTML = `${esc(t.label)} <span class="pill-count">${count}</span>${failBadge}${rBadge ? `<span class="wb-rate-mark">${rBadge}</span>` : ""}`;
       btn.addEventListener("click", () => {
         wb.activeKey = t.key;
-        wb.vanishingStep = 0;
-        wb.zoomStep = 0;
         wb.orderPicked = [];
         saveWbPositions(wb.idxByKey);
         renderSubtabs();
@@ -568,8 +561,6 @@ window.DuApp = window.DuApp || {};
     if (nextIdx === currentIndex()) return;
     wb.idxByKey[wb.activeKey] = nextIdx;
     saveWbPositions(wb.idxByKey);
-    wb.vanishingStep = 0;
-    wb.zoomStep = 0;
     wb.orderPicked = [];
     renderActiveExercise();
   }
@@ -588,7 +579,7 @@ window.DuApp = window.DuApp || {};
           <button type="button" class="wb-td-btn ${curRate === "like" ? "active-like" : ""}" data-rate="like">👍 Подобається</button>
           <button type="button" class="wb-td-btn ${curRate === "meh" ? "active-meh" : ""}" data-rate="meh">🤷 Норм</button>
           <button type="button" class="wb-td-btn ${curRate === "drop" ? "active-drop" : ""}" data-rate="drop">👎 Не моє</button>
-          <button type="button" class="wb-td-btn" id="wb-show-verdict" title="Показати зведення твоїх оцінок по всіх 11 вправах">📋 Мій вердикт</button>
+          <button type="button" class="wb-td-btn" id="wb-show-verdict" title="Показати зведення твоїх оцінок по всіх 8 вправах">📋 Мій вердикт</button>
         </div>
       </div>
       <div class="wb-ex-nav">
@@ -689,12 +680,6 @@ window.DuApp = window.DuApp || {};
       renderClozeExercise(body, item, wb.activeKey);
     } else if (wb.activeKey === "order_full" || wb.activeKey === "order_clause") {
       renderOrderBuilder(body, item, wb.activeKey === "order_clause");
-    } else if (wb.activeKey === "vanishing") {
-      renderVanishing(body, item);
-    } else if (wb.activeKey === "skeleton") {
-      renderSkeleton(body, item);
-    } else if (wb.activeKey === "audio_zoom") {
-      renderAudioZoom(body, item);
     } else if (wb.activeKey === "context_remix") {
       renderContextRemix(body, item);
     } else if (wb.activeKey === "minimal_pairs") {
@@ -1113,238 +1098,7 @@ window.DuApp = window.DuApp || {};
     actions.querySelector("#ord-show").addEventListener("click", () => checkOrder(true));
   }
 
-  // 6. Розчинення речення (Vanishing Context)
-  function renderVanishing(body, item) {
-    const steps = [
-      { title: "Крок 1/4 · Повне речення (прочитай і прослухай)", text: item.step1_full },
-      { title: "Крок 2/4 · Зникла дієслівна рамка (промов цілком!)", text: item.step2_no_frame },
-      { title: "Крок 3/4 · Лишилися тільки якорі", text: item.step3_anchors },
-      { title: "Крок 4/4 · Тільки український зміст — скажи німецькою по пам'яті!", text: "🇩🇪 [ Відтвори речення вголос по пам'яті ]" },
-    ];
-    const cur = steps[wb.vanishingStep] || steps[0];
-
-    body.innerHTML = `
-      <div class="wb-step-pills">
-        ${steps.map((s, i) => `<button type="button" class="subtab-pill ${i === wb.vanishingStep ? "active" : ""}" data-vstep="${i}">Крок ${i + 1}</button>`).join("")}
-      </div>
-      <div class="wb-uk-lead">🇺🇦 ${esc(item.uk)}</div>
-      <div class="wb-prompt-sentence">${esc(cur.text)}</div>
-      <div class="form-actions">
-        <button type="button" class="btn-secondary" id="van-audio">🔊 Прослухати</button>
-        <button type="button" class="btn-primary" id="van-next-step">
-          ${wb.vanishingStep < 3 ? "Далі: сховати більше слів →" : "👁 Перевірити"}
-        </button>
-      </div>
-      <div id="van-reveal" class="status-box hidden">
-        <div>🇩🇪 <strong>${esc(item.step1_full)}</strong></div>
-        <div class="form-actions" style="margin-top:8px;">
-          <button type="button" class="btn-secondary btn-sm" id="van-mark-fail">❌ Повторити ще</button>
-          <button type="button" class="btn-primary btn-sm" id="van-mark-ok">✅ Відтворив чисто</button>
-        </div>
-      </div>
-    `;
-
-    body.querySelectorAll("[data-vstep]").forEach((b) => {
-      b.addEventListener("click", () => {
-        wb.vanishingStep = parseInt(b.dataset.vstep, 10);
-        renderActiveExercise();
-      });
-    });
-    body.querySelector("#van-audio").addEventListener("click", () => {
-      window.DuApp.playUrlOrTts(item.audio_de_normal, item.step1_full, "de", false);
-    });
-    const lockAndRate = async (btn, otherBtn, exKey, isOk, lemma, tag) => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      if (otherBtn) otherBtn.disabled = true;
-      const saved = await logAttempt(exKey, isOk, lemma, tag, item, false, true);
-      if (!saved) {
-        btn.disabled = false;
-        if (otherBtn) otherBtn.disabled = false;
-        return;
-      }
-      stepItem(1);
-    };
-    const vFailBtn = body.querySelector("#van-mark-fail");
-    const vOkBtn = body.querySelector("#van-mark-ok");
-    vFailBtn?.addEventListener("click", () => lockAndRate(vFailBtn, vOkBtn, "vanishing", false, item.headword, item.grammar_tag));
-    vOkBtn?.addEventListener("click", () => lockAndRate(vOkBtn, vFailBtn, "vanishing", true, item.headword, item.grammar_tag));
-    body.querySelector("#van-next-step").addEventListener("click", () => {
-      if (wb.vanishingStep < 3) {
-        wb.vanishingStep++;
-        renderActiveExercise();
-      } else {
-        body.querySelector("#van-reveal").classList.remove("hidden");
-        if (isAutoSpeakEnabled()) {
-          window.DuApp.playUrlOrTts(item.audio_de_normal, item.step1_full, "de", false);
-        }
-      }
-    });
-  }
-
-  // 7. Кістяк речення (Skeleton Translation)
-  function renderSkeleton(body, item) {
-    body.innerHTML = `
-      <div class="wb-uk-lead">🇺🇦 ${esc(item.uk)}</div>
-      <div class="wb-skeleton-box">
-        <span class="panel-hint">Словниковий кістяк (постав у правильні форми й порядок):</span>
-        <div class="wb-skeleton-words">${esc(item.skeleton_hint)}</div>
-      </div>
-      <div class="form-row">
-        <textarea id="sk-draft" class="control-textarea" rows="2" placeholder="Натисни «🎤 Сказати вголос» або напиши свій варіант перед перевіркою..."></textarea>
-        <div id="sk-mic-status" class="panel-hint hidden" style="margin-top:4px;"></div>
-      </div>
-      <div class="form-actions">
-        <button type="button" class="btn-secondary" id="sk-mic-btn">🎤 Сказати вголос (DE)</button>
-        <button type="button" class="btn-primary" id="sk-reveal">👁 Перевірити й відкрити еталон</button>
-      </div>
-      <div id="sk-answer-wrap" class="hidden">
-        <div id="sk-compare-box" class="status-box hidden" style="margin-bottom:8px;"></div>
-        <div class="status-box" id="sk-sent-mount"></div>
-        <div class="form-actions" style="margin-top:10px;">
-          <button type="button" class="btn-secondary" id="sk-speak-btn">🔊 Озвучити еталон</button>
-          <button type="button" class="btn-secondary" id="sk-rate-err">❌ Помилився у формах</button>
-          <button type="button" class="btn-primary" id="sk-rate-ok">✅ Сказав правильно → Далі</button>
-        </div>
-      </div>
-    `;
-
-    const draftEl = body.querySelector("#sk-draft");
-    bindGermanMicButton(
-      body.querySelector("#sk-mic-btn"),
-      draftEl,
-      body.querySelector("#sk-mic-status")
-    );
-
-    const skErrBtn = body.querySelector("#sk-rate-err");
-    const skOkBtn = body.querySelector("#sk-rate-ok");
-
-    const updateSkeletonCompare = () => {
-      const cmpBox = body.querySelector("#sk-compare-box");
-      const cmp = compareGermanDraft(draftEl?.value || "", item.full_de);
-      if (!cmp.hasDraft) {
-        cmpBox.classList.add("hidden");
-        skOkBtn.disabled = false;
-        skErrBtn.disabled = false;
-        return;
-      }
-      cmpBox.classList.remove("hidden");
-      if (cmp.exact) {
-        cmpBox.className = "status-box";
-        cmpBox.innerHTML = `<div><strong>✅ Твій варіант повністю збігається з еталоном!</strong></div>`;
-        skOkBtn.className = "btn-primary";
-        skErrBtn.className = "btn-secondary";
-        skOkBtn.disabled = false;
-        skErrBtn.disabled = false;
-      } else {
-        cmpBox.className = "status-box error";
-        cmpBox.innerHTML = `
-          <div><strong>❌ Знайдено відмінності від еталона:</strong></div>
-          <div style="margin-top:4px; font-size:15px;">Твій варіант: ${cmp.diffsHtml}</div>
-          ${cmp.mismatchWords.length ? `<div style="margin-top:4px; font-size:13px;">Розбіжності: ${esc(cmp.mismatchWords.join("; "))}</div>` : ""}
-          <div style="margin-top:4px; font-size:13px;">Кнопку «✅ Сказав правильно» вимкнено, доки є розбіжності.</div>
-        `;
-        skErrBtn.className = "btn-primary";
-        skOkBtn.className = "btn-secondary";
-        skOkBtn.disabled = true;
-        skErrBtn.disabled = false;
-      }
-    };
-
-    draftEl?.addEventListener("input", () => {
-      const wrap = body.querySelector("#sk-answer-wrap");
-      if (wrap && !wrap.classList.contains("hidden")) updateSkeletonCompare();
-    });
-
-    body.querySelector("#sk-reveal").addEventListener("click", () => {
-      const wrap = body.querySelector("#sk-answer-wrap");
-      wrap.classList.remove("hidden");
-      updateSkeletonCompare();
-
-      const mount = body.querySelector("#sk-sent-mount");
-      mount.innerHTML = `<div class="sentence-de" id="sk-interactive-de"></div>`;
-      window.DuApp.renderInteractiveSentence(
-        mount.querySelector("#sk-interactive-de"),
-        item.full_de,
-        item.tokens || []
-      );
-      if (isAutoSpeakEnabled()) {
-        window.DuApp.playUrlOrTts(item.audio_de_normal, item.full_de, "de", false);
-      }
-    });
-    body.querySelector("#sk-speak-btn").addEventListener("click", () => {
-      window.DuApp.playUrlOrTts(item.audio_de_normal, item.full_de, "de", false);
-    });
-    const skRate = async (btn, other, ok) => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      other.disabled = true;
-      const saved = await logAttempt("skeleton", ok, item.headword, item.grammar_tag, item, false, true);
-      if (!saved) { btn.disabled = false; other.disabled = false; return; }
-      stepItem(1);
-    };
-    skErrBtn.addEventListener("click", () => skRate(skErrBtn, skOkBtn, false));
-    skOkBtn.addEventListener("click", () => skRate(skOkBtn, skErrBtn, true));
-  }
-
-  // 8. Аудіо-зум
-  function renderAudioZoom(body, item) {
-    const z = wb.zoomStep;
-    body.innerHTML = `
-      <div class="wb-audio-bar">
-        <button type="button" class="${z === 0 ? "btn-primary" : "btn-secondary"}" id="az-play-1x">🔊 Крок 0: Слухати 1.0x</button>
-        <button type="button" class="${z === 1 ? "btn-primary" : "btn-secondary"}" id="az-step-slow">🐢 Крок 1: Повільно 0.8x</button>
-        <button type="button" class="${z === 2 ? "btn-primary" : "btn-secondary"}" id="az-step-de">🇩🇪 Крок 2: Німецький текст</button>
-        <button type="button" class="${z === 3 ? "btn-primary" : "btn-secondary"}" id="az-step-uk">🇺🇦 Крок 3: Переклад + Розбір</button>
-      </div>
-      <div id="az-de-box" class="wb-prompt-sentence ${z >= 2 ? "" : "hidden"}"></div>
-      <div id="az-uk-box" class="status-box ${z >= 3 ? "" : "hidden"}">
-        <div><strong>🇺🇦 ${esc(item.uk)}</strong></div>
-        <ul style="margin-top:6px; margin-left:18px;">
-          ${(item.notes || []).map((n) => `<li>${esc(n)}</li>`).join("")}
-        </ul>
-        <div class="form-actions" style="margin-top:8px;">
-          <button type="button" class="btn-secondary btn-sm" id="az-mark-fail">❌ Не розібрав на слух</button>
-          <button type="button" class="btn-primary btn-sm" id="az-mark-ok">✅ Усе зрозумів на слух</button>
-        </div>
-      </div>
-    `;
-    if (z >= 2) {
-      window.DuApp.renderInteractiveSentence(body.querySelector("#az-de-box"), item.full_de, item.tokens || []);
-    }
-    const azFailBtn = body.querySelector("#az-mark-fail");
-    const azOkBtn = body.querySelector("#az-mark-ok");
-    const azRate = async (btn, other, ok) => {
-      if (btn.disabled) return;
-      btn.disabled = true;
-      if (other) other.disabled = true;
-      const saved = await logAttempt("audio_zoom", ok, item.headword, item.grammar_tag, item, false, true);
-      if (!saved) { btn.disabled = false; if (other) other.disabled = false; return; }
-      stepItem(1);
-    };
-    azFailBtn?.addEventListener("click", () => azRate(azFailBtn, azOkBtn, false));
-    azOkBtn?.addEventListener("click", () => azRate(azOkBtn, azFailBtn, true));
-    body.querySelector("#az-play-1x").addEventListener("click", () => {
-      wb.zoomStep = 0;
-      renderActiveExercise();
-      window.DuApp.playUrlOrTts(item.audio_de_normal, item.full_de, "de", false);
-    });
-    body.querySelector("#az-step-slow").addEventListener("click", () => {
-      wb.zoomStep = 1;
-      renderActiveExercise();
-      window.DuApp.playUrlOrTts(item.audio_de_slow, item.full_de, "de", true);
-    });
-    body.querySelector("#az-step-de").addEventListener("click", () => {
-      wb.zoomStep = 2;
-      renderActiveExercise();
-    });
-    body.querySelector("#az-step-uk").addEventListener("click", () => {
-      wb.zoomStep = 3;
-      renderActiveExercise();
-    });
-  }
-
-  // 9. Перебудова речення (Context Remix)
+  // 6. Перебудова речення (Context Remix)
   function renderContextRemix(body, item) {
     body.innerHTML = `
       <div class="wb-skeleton-box">
@@ -1871,8 +1625,6 @@ window.DuApp = window.DuApp || {};
     wb.category = "all";
     const catSel = document.getElementById("wb-category-filter");
     if (catSel) catSel.value = "all";
-    wb.vanishingStep = 0;
-    wb.zoomStep = 0;
     wb.orderPicked = [];
     await loadWorkbenchData(exerciseKey, itemKey);
   }

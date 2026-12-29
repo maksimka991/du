@@ -280,7 +280,7 @@ class TodaySessionTests(LibraryTestCase):
         # stage 2: order_full відсутній, але є інша вправа групи 3+
         fallback2 = None
         fallback2_key = ""
-        for ex_key in ("order_clause", "vanishing", "context_remix", "skeleton"):
+        for ex_key in ("order_clause", "context_remix"):
             try:
                 fallback2 = self._exercise_item(ex_key, hw)
                 fallback2_key = ex_key

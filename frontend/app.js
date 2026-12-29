@@ -1507,11 +1507,29 @@ function compareGermanDraft(draftText, expectedText) {
       .filter(Boolean);
   const got = tokenize(draftText);
   const exp = tokenize(expectedText);
-  if (!got.length) return { hasDraft: false, exact: false };
+  if (!got.length) return { hasDraft: false, exact: false, diffsHtml: "", mismatchWords: [] };
   const exact =
     got.length === exp.length &&
     got.every((w, i) => w.toLowerCase() === exp[i].toLowerCase());
-  return { hasDraft: true, exact };
+  if (exact) {
+    return { hasDraft: true, exact: true, diffsHtml: escapeHtml(String(draftText).trim()), mismatchWords: [] };
+  }
+  const mismatchWords = [];
+  const diffsHtml = got
+    .map((w, i) => {
+      const expW = exp[i];
+      const ok = expW && w.toLowerCase() === expW.toLowerCase();
+      if (!ok) {
+        mismatchWords.push(expW ? `«${w}» замість «${expW}»` : `зайве «${w}»`);
+        return `<span style="color:#b42318; text-decoration:line-through; font-weight:700;">${escapeHtml(w)}</span>`;
+      }
+      return `<span style="color:#166534;">${escapeHtml(w)}</span>`;
+    })
+    .join(" ");
+  if (exp.length > got.length) {
+    mismatchWords.push(`бракує: «${exp.slice(got.length).join(" ")}»`);
+  }
+  return { hasDraft: true, exact: false, diffsHtml, mismatchWords };
 }
 
 function downloadBlob(blob, filename) {
@@ -1808,17 +1826,20 @@ function renderProgressDashboard(dash, todayData = null) {
       </div>`
     : `<p class="panel-hint" style="margin-top:8px;">🎉 Активних помилок немає! Усі проблемні завдання закрито.</p>`;
 
+  const stepNames = ["Нове", "👂 Слух (1/4)", "✍️ Форма (2/4)", "🧩 Порядок (3/4)", "✅ Знаю (4/4)"];
   const wordRowsHtml = (dash.word_mastery || [])
     .map((w, i) => {
-      let badge = `<span class="item-status-badge">🌱 ${w.passed_items}/${w.total_items}</span>`;
+      const mStage = Math.max(0, Math.min(4, Number(w.mastery_stage || 0)));
+      const stepLabel = stepNames[mStage] || `Крок ${mStage}/4`;
+      let badge = `<span class="item-status-badge">${stepLabel} · ${w.passed_items}/${w.total_items} впр.</span>`;
       let actionBtn = "";
       if (w.stage === "mastered") {
-        badge = `<span class="item-status-badge status-passed" title="Слово засвоєне за 4 кроками SRS; пройдено вправ: ${w.passed_items}/${w.total_items}">✅ Знаю · вправи ${w.passed_items}/${w.total_items}</span>`;
+        badge = `<span class="item-status-badge status-passed" title="Слово засвоєне за 4 кроками SRS; пройдено вправ: ${w.passed_items}/${w.total_items}">${w.needs_refresh ? "✅ Знаю · час повторити" : "✅ Знаю"} · вправи ${w.passed_items}/${w.total_items}</span>`;
       } else if (w.stage === "zashkvar" && w.first_fail) {
-        badge = `<span class="item-status-badge status-failed">🔴 ${w.failed_items} помил. · ${w.passed_items}/${w.total_items}</span>`;
+        badge = `<span class="item-status-badge status-failed">🔴 ${w.failed_items} помил. · ${stepLabel}</span>`;
         actionBtn = `<button type="button" class="btn-secondary btn-sm" data-wm-fail="${i}">Повторити →</button>`;
       } else if (w.next_pending) {
-        badge = `<span class="item-status-badge status-due">🔥 ${w.passed_items}/${w.total_items} вправ</span>`;
+        badge = `<span class="item-status-badge status-due">🔥 ${stepLabel} · ${w.passed_items}/${w.total_items} впр.</span>`;
         actionBtn = `<button type="button" class="btn-secondary btn-sm" data-wm-next="${i}">Продовжити →</button>`;
       }
       return `
@@ -1870,8 +1891,16 @@ function renderProgressDashboard(dash, todayData = null) {
     ${zListHtml}
     ${
       wordRowsHtml
-        ? `<details style="margin-top:10px;">
-            <summary class="complexity-summary"><span class="complexity-arrow">▶</span><strong>📊 Прогрес по кожному активному слову (${dash.words_active_count})</strong></summary>
+        ? `<details open style="margin-top:10px;">
+            <summary class="complexity-summary"><span class="complexity-arrow">▶</span><strong>🔥 Активні слова в роботі (${dash.words_active_count} · маршрут: 👂 Слух → ✍️ Форма → 🧩 Порядок → 🗣 UA→DE)</strong></summary>
+            ${
+              Number(dash.words_active_count || 0) < 10
+                ? `<div style="margin:8px 0 4px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                     <span class="panel-hint">Рекомендований активний пул: 5–10 слів.</span>
+                     <button type="button" class="btn-secondary btn-sm" id="dash-open-vocab">📖 Додати слова зі словника →</button>
+                   </div>`
+                : ""
+            }
             <div class="word-mastery-list">${wordRowsHtml}</div>
           </details>`
         : ""
@@ -1879,6 +1908,10 @@ function renderProgressDashboard(dash, todayData = null) {
   `;
 
   box.querySelector("#dash-start-zashkvar")?.addEventListener("click", () => jumpToTarget(firstZ));
+  box.querySelector("#dash-open-vocab")?.addEventListener("click", () => {
+    activateTab("vocab_db");
+    window.DuApp.vocabRadar?.load();
+  });
   box.querySelectorAll("[data-z-idx]").forEach((btn) => {
     btn.addEventListener("click", () => jumpToTarget(dash.zashkvars[Number(btn.dataset.zIdx)]));
   });
@@ -2155,10 +2188,14 @@ function renderCardStep(box, step, focus = false) {
     let draftNote = "";
     if (isUkToDe && String(today.draft || "").trim()) {
       const draft = String(today.draft).trim();
-      const matches = normAnswer(draft) === normAnswer(sentence.de || "");
-      draftNote = matches
-        ? `<div class="today-feedback ok">✅ Твій варіант збігається з оригіналом!</div>`
-        : `<div class="today-feedback warn">Твій варіант: «${escapeHtml(draft)}» — порівняй із оригіналом.</div>`;
+      const cmp = compareGermanDraft(draft, sentence.de || "");
+      draftNote = cmp.exact
+        ? `<div class="today-feedback ok">✅ Твій варіант повністю збігається з оригіналом!</div>`
+        : `<div class="today-feedback err">
+             <div><strong>❌ Знайдено розбіжності з оригіналом:</strong></div>
+             <div style="margin-top:4px;">Твій варіант: ${cmp.diffsHtml}</div>
+             ${cmp.mismatchWords?.length ? `<div style="margin-top:4px; font-size:13px;">Розбіжності: ${escapeHtml(cmp.mismatchWords.join("; "))}</div>` : ""}
+           </div>`;
     }
     answerHtml = `
       <div class="today-answer-box">
@@ -2322,9 +2359,6 @@ function renderExerciseStep(box, step, focus = false) {
   ) {
     return renderClozeStep(box, step, focus);
   }
-  if (key === "skeleton" && item.full_de) return renderSkeletonStep(box, step, focus);
-  if (key === "audio_zoom" && item.full_de) return renderAudioZoomStep(box, step, focus);
-  if (key === "vanishing" && item.step1_full) return renderVanishingStep(box, step, focus);
   if (key === "context_remix" && Array.isArray(item.template_tokens)) {
     return renderContextRemixStep(box, step, focus);
   }
@@ -2537,190 +2571,6 @@ function renderGrammarStep(box, step, focus = false) {
   if (focus) {
     (input || box.querySelector("[data-choice]") || box.querySelector("#today-hint-btn"))?.focus();
   }
-}
-
-function renderSkeletonStep(box, step, focus = false) {
-  const item = step.item || {};
-  const draftText = today.draft || "";
-  box.innerHTML = `
-    <div class="today-step-card">
-      ${todayPendingNoteHtml()}
-      ${todayMetaHtml(step)}
-      <p class="today-sentence-uk">🇺🇦 ${escapeHtml(item.uk || "")}</p>
-      <div class="wb-skeleton-box">
-        <span class="panel-hint">Словниковий кістяк (постав у правильні форми й порядок):</span>
-        <div class="wb-skeleton-words">${escapeHtml(item.skeleton_hint || "")}</div>
-      </div>
-      <div class="form-row">
-        <textarea id="today-sk-draft" class="control-textarea" rows="2" placeholder="Напиши або скажи вголос німецьке речення...">${escapeHtml(draftText)}</textarea>
-        <div id="today-sk-mic-status" class="panel-hint hidden" style="margin-top:4px;"></div>
-      </div>
-      <div class="today-actions-row">
-        <button type="button" class="btn-secondary btn-sm" id="today-sk-mic">🎤 Сказати вголос (DE)</button>
-        <button type="button" class="btn-primary" id="today-sk-check">Перевірити</button>
-        <button type="button" class="btn-secondary btn-sm" id="today-sk-show">👁 Показати еталон (помилка)</button>
-      </div>
-      <div id="today-step-feedback"></div>
-    </div>`;
-  const draftEl = box.querySelector("#today-sk-draft");
-  draftEl?.addEventListener("input", () => {
-    today.draft = draftEl.value;
-  });
-  box.querySelector("#today-sk-mic")?.addEventListener("click", (e) => {
-    const btn = e.currentTarget;
-    startTodayRecognition((text) => {
-      today.draft = text;
-      if (draftEl) draftEl.value = text;
-      showTodayStatus(`🎤 Розпізнано: «${text}»`);
-    }, btn);
-  });
-  box.querySelector("#today-sk-check")?.addEventListener("click", (e) => {
-    const val = draftEl?.value || "";
-    if (!String(val).trim()) {
-      showTodayStatus("Напиши або скажи німецьке речення.");
-      return;
-    }
-    const cmp = compareGermanDraft(val, item.full_de || "");
-    step._skeletonDiff = cmp;
-    submitExerciseAnswer(step, cmp.exact, today.usedHint, e.currentTarget);
-  });
-  box.querySelector("#today-sk-show")?.addEventListener("click", (e) => {
-    step._skeletonDiff = null;
-    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget, { revealed: true });
-  });
-  if (focus) draftEl?.focus();
-}
-
-function renderAudioZoomStep(box, step, focus = false) {
-  const item = step.item || {};
-  const z = Math.max(0, Math.min(3, Number(step._zoomStep || 0)));
-  const sentence = {
-    de: item.full_de || "",
-    audio_de_normal: item.audio_de_normal || "",
-    audio_de_slow: item.audio_de_slow || "",
-  };
-  const notes = Array.isArray(item.notes) ? item.notes : [];
-  const badge = ["Крок 0 · Слухай 1.0x", "Крок 1 · Слухай 0.8x", "Крок 2 · Німецький текст", "Крок 3 · Переклад і розбір"][z];
-  box.innerHTML = `
-    <div class="today-step-card">
-      ${todayPendingNoteHtml()}
-      ${todayMetaHtml(step)}
-      <div class="panel-step-badge">${badge}</div>
-      <div class="today-actions-row" style="margin-top:10px;">
-        <button type="button" class="btn-primary btn-sm" id="today-az-normal">🔊 Слухати 1.0x</button>
-        <button type="button" class="btn-secondary btn-sm" id="today-az-slow">🐢 Повільніше 0.8x</button>
-        ${z < 2 ? `<button type="button" class="btn-secondary btn-sm" id="today-az-text">📖 Показати текст</button>` : ""}
-        ${z < 3 ? `<button type="button" class="btn-secondary btn-sm" id="today-az-uk">🇺🇦 Переклад і розбір</button>` : ""}
-      </div>
-      ${
-        z >= 2
-          ? `<p class="today-sentence-de" lang="de">${escapeHtml(item.full_de || "")}</p>`
-          : `<p class="panel-hint">Слухай уважно, не підглядаючи в текст.</p>`
-      }
-      ${
-        z >= 3
-          ? `<p class="today-sentence-uk">🇺🇦 ${escapeHtml(item.uk || "")}</p>
-             ${notes.length ? `<ul class="complexity-list">${notes.map((n) => `<li>${escapeHtml(n)}</li>`).join("")}</ul>` : ""}`
-          : ""
-      }
-      <div class="today-actions-row" style="margin-top:10px;">
-        <button type="button" class="btn-primary" id="today-az-ok">✅ Усе зрозумів на слух</button>
-        <button type="button" class="btn-secondary" id="today-az-fail">❌ Не розібрав</button>
-      </div>
-      <div id="today-step-feedback"></div>
-    </div>`;
-  const play = (kind) => {
-    stopTodaySpeech();
-    playSentenceAudio(sentence, kind);
-  };
-  box.querySelector("#today-az-normal")?.addEventListener("click", () => play("de_normal"));
-  box.querySelector("#today-az-slow")?.addEventListener("click", () => {
-    if (z < 1) {
-      step._zoomStep = 1;
-      renderAudioZoomStep(box, step, false);
-    }
-    play("de_slow");
-  });
-  box.querySelector("#today-az-text")?.addEventListener("click", () => {
-    today.usedHint = true;
-    step._zoomStep = Math.max(z, 2);
-    renderAudioZoomStep(box, step, true);
-  });
-  box.querySelector("#today-az-uk")?.addEventListener("click", () => {
-    today.usedHint = true;
-    step._zoomStep = 3;
-    renderAudioZoomStep(box, step, true);
-  });
-  box.querySelector("#today-az-ok")?.addEventListener("click", (e) => {
-    submitExerciseAnswer(step, true, today.usedHint, e.currentTarget);
-  });
-  box.querySelector("#today-az-fail")?.addEventListener("click", (e) => {
-    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget);
-  });
-  if (focus) box.querySelector("#today-az-normal")?.focus();
-}
-
-function renderVanishingStep(box, step, focus = false) {
-  const item = step.item || {};
-  const v = Math.max(0, Math.min(3, Number(step._vanStep || 0)));
-  const sentence = {
-    de: item.step1_full || "",
-    audio_de_normal: item.audio_de_normal || "",
-    audio_de_slow: "",
-  };
-  const labels = [
-    "Крок 1/4 · Повне речення",
-    "Крок 2/4 · Без дієслівної рамки",
-    "Крок 3/4 · Якорі",
-    "Крок 4/4 · Відтвори по пам'яті",
-  ];
-  const main = v === 0 ? item.step1_full : v === 1 ? item.step2_no_frame : v === 2 ? item.step3_anchors : item.uk;
-  const showRef = Boolean(step._vanRevealed);
-  box.innerHTML = `
-    <div class="today-step-card">
-      ${todayPendingNoteHtml()}
-      ${todayMetaHtml(step)}
-      <div class="panel-step-badge">${labels[v]}</div>
-      <p class="${v === 3 ? "today-sentence-uk" : "today-sentence-de"}" ${v < 3 ? 'lang="de"' : ""} style="margin-top:8px;">${v === 3 ? "🇺🇦 " : ""}${escapeHtml(main || "")}</p>
-      ${v === 3 && showRef ? `<p class="today-sentence-de" lang="de">${escapeHtml(item.step1_full || "")}</p>` : ""}
-      <div class="today-actions-row" style="margin-top:10px;">
-        <button type="button" class="btn-secondary btn-sm" id="today-van-audio">🔊 Прослухати</button>
-        ${
-          v < 3
-            ? `<button type="button" class="btn-primary" id="today-van-next">Далі: сховати більше слів →</button>`
-            : `<button type="button" class="btn-secondary btn-sm" id="today-van-ref">👁 Показати еталон</button>`
-        }
-      </div>
-      ${
-        v === 3
-          ? `<div class="today-actions-row" style="margin-top:8px;">
-               <button type="button" class="btn-primary" id="today-van-ok">✅ Відтворив чисто</button>
-               <button type="button" class="btn-secondary" id="today-van-fail">❌ Повторити ще</button>
-             </div>`
-          : ""
-      }
-      <div id="today-step-feedback"></div>
-    </div>`;
-  box.querySelector("#today-van-audio")?.addEventListener("click", () => {
-    stopTodaySpeech();
-    playSentenceAudio(sentence, "de_normal");
-  });
-  box.querySelector("#today-van-next")?.addEventListener("click", () => {
-    step._vanStep = Math.min(3, v + 1);
-    renderVanishingStep(box, step, true);
-  });
-  box.querySelector("#today-van-ref")?.addEventListener("click", () => {
-    today.usedHint = true;
-    step._vanRevealed = true;
-    renderVanishingStep(box, step, true);
-  });
-  box.querySelector("#today-van-ok")?.addEventListener("click", (e) => {
-    submitExerciseAnswer(step, true, today.usedHint, e.currentTarget);
-  });
-  box.querySelector("#today-van-fail")?.addEventListener("click", (e) => {
-    submitExerciseAnswer(step, false, today.usedHint, e.currentTarget);
-  });
-  if (focus) box.querySelector("#today-van-next, #today-van-ok, #today-van-audio")?.focus();
 }
 
 function renderContextRemixStep(box, step, focus = false) {
@@ -3068,20 +2918,11 @@ function renderDoneExerciseStep(box, step, focus = false) {
     (item.de_template ? String(item.de_template).replace(/___/g, item.answer || "") : "");
   const note = item.note || (Array.isArray(item.notes) ? item.notes.slice(0, 2).join(" ") : "");
   const nextLabel = step._result?.next_review_label || "";
-  const skDiff = step._skeletonDiff;
-  const skDiffHtml =
-    skDiff && skDiff.hasDraft && !skDiff.exact && !revealed
-      ? `<div style="margin-top:6px;">Твій варіант: ${skDiff.diffsHtml}</div>` +
-        (skDiff.mismatchWords?.length
-          ? `<div style="margin-top:4px; font-size:13px;">Розбіжності: ${escapeHtml(skDiff.mismatchWords.join("; "))}</div>`
-          : "")
-      : "";
   box.innerHTML = `
     <div class="today-step-card">
       ${todayMetaHtml(step)}
       <div class="today-feedback ${cls}">
         <strong>${escapeHtml(title)}</strong>
-        ${skDiffHtml}
         ${expected ? `<div style="margin-top:6px;">Відповідь: <strong>${escapeHtml(expected)}</strong></div>` : ""}
         ${
           fullDe

@@ -77,14 +77,14 @@ class WorkbenchAndArchitectureTests(LibraryTestCase):
         self.assertIsNotNone(tok.get("popup"))
         self.assertEqual(tok["popup"]["infinitive"], "geben")
 
-    def test_all_11_context_exercises_and_10_grammar_modules(self):
+    def test_all_8_context_exercises_and_10_grammar_modules(self):
         self.client.post("/api/words/sync")
         ex_res = self.client.get("/api/exercises/context?ladder=true")
         self.assertEqual(ex_res.status_code, 200)
         ex = ex_res.json()["exercises"]
         expected_keys = {
             "cloze_grammar", "cloze_audio", "cloze_collocation",
-            "order_full", "order_clause", "vanishing", "skeleton", "audio_zoom",
+            "order_full", "order_clause",
             "context_remix", "minimal_pairs", "synonyms_nuance",
         }
         self.assertEqual(set(ex.keys()), expected_keys)

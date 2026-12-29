@@ -39,7 +39,7 @@ GRAMMAR_MODULES_SEED = [
 ]
 
 _INITIALIZED_DB_PATHS: set[str] = set()
-REMOVED_EXERCISE_TYPES = ("triple_context", "mini_dialogue", "story_pack")
+REMOVED_EXERCISE_TYPES = ("triple_context", "mini_dialogue", "story_pack", "vanishing", "skeleton", "audio_zoom")
 
 
 def get_connection() -> sqlite3.Connection:
@@ -292,9 +292,11 @@ def init_db() -> None:
             conn.execute(
                 "UPDATE item_progress SET resolution_state = 'error_pending' WHERE needs_review = 1"
             )
-        # Прибираємо застарілі борги вимкнених після дизлайків вправ (v0.6.3)
+        # Прибираємо застарілі борги вимкнених після дизлайків вправ (v0.6.3 / v0.6.8)
+        placeholders_rm = ",".join("?" for _ in REMOVED_EXERCISE_TYPES)
         conn.execute(
-            "DELETE FROM item_progress WHERE exercise_type IN ('triple_context', 'mini_dialogue', 'story_pack')"
+            f"DELETE FROM item_progress WHERE exercise_type IN ({placeholders_rm})",
+            REMOVED_EXERCISE_TYPES,
         )
         if rs_just_migrated:
             for r in conn.execute("SELECT card_id, recall_streak FROM review_state").fetchall():

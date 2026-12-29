@@ -430,7 +430,7 @@ def _build_due_word_item(
         picked = _pick_word_exercise(
             wb_index,
             headword,
-            ("order_full", "order_clause", "vanishing", "context_remix"),
+            ("order_full", "order_clause", "context_remix"),
             min_group=3,
         )
         if picked:

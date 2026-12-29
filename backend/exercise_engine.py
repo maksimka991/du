@@ -30,16 +30,13 @@ from backend.grammar_catalog import (
 from backend.review import get_review_due_count
 from backend.vocab_parser import normalize_lemma
 
-# Усі 11 активних контекстних вправ (10 карточних у WORD_MASTERY_EXERCISES + 11 · Синоніми)
+# Усі 8 активних перевірюваних вправ (7 карточних у WORD_MASTERY_EXERCISES + 8 · Синоніми)
 WORD_MASTERY_EXERCISES = (
     "cloze_grammar",
     "cloze_audio",
     "order_full",
     "order_clause",
     "cloze_collocation",
-    "vanishing",
-    "skeleton",
-    "audio_zoom",
     "context_remix",
     "minimal_pairs",
 )
@@ -47,15 +44,12 @@ WORD_MASTERY_EXERCISES = (
 EXERCISE_SHORT_LABELS = {
     "cloze_grammar": "1 · Cloze: Граматика",
     "cloze_audio": "2 · Аудіо-Cloze",
-    "cloze_collocation": "3 · Колокації",
-    "order_full": "4 · Конструктор",
-    "order_clause": "5 · Хвіст після сполучника",
-    "vanishing": "6 · Розчинення",
-    "skeleton": "7 · Кістяк",
-    "audio_zoom": "8 · Аудіо-зум",
-    "context_remix": "9 · Перебудова",
-    "minimal_pairs": "10 · Речення-близнюки",
-    "synonyms_nuance": "11 · Синоніми",
+    "order_full": "3 · Конструктор",
+    "order_clause": "4 · Хвіст після сполучника",
+    "cloze_collocation": "5 · Колокації",
+    "context_remix": "6 · Перебудова",
+    "minimal_pairs": "7 · Речення-близнюки",
+    "synonyms_nuance": "8 · Синоніми",
 }
 
 _STATUS_SORT_PRIORITY = {"failed": 0, "hinted": 1, "due": 2, "new": 3, "passed": 4}
@@ -718,9 +712,6 @@ def build_context_exercises(
     cloze_audio: list[dict[str, Any]] = []
     order_full: list[dict[str, Any]] = []
     order_clause: list[dict[str, Any]] = []
-    vanishing: list[dict[str, Any]] = []
-    skeleton: list[dict[str, Any]] = []
-    audio_zoom: list[dict[str, Any]] = []
 
     for card, sent in pairs:
         de = sent["de"]
@@ -843,76 +834,6 @@ def build_context_exercises(
                     "notes": sent.get("complexity_notes", []),
                 })
 
-        # 5. Розчинення речення (Vanishing Context — 4 кроки)
-        verb_words = {t["word"] for t in tokens if t.get("pos") == "verb" or t.get("frame_id")}
-        all_token_words = {t["word"] for t in tokens}
-        step2_words = []
-        step3_words = []
-        for idx_w, rw in enumerate(words_raw):
-            cw = rw.strip(",.?!;")
-            punct = rw[len(cw):]
-            if cw in verb_words:
-                step2_words.append("____" + punct)
-            else:
-                step2_words.append(rw)
-            if idx_w == 0 or (cw not in all_token_words and len(cw) <= 3):
-                step3_words.append(rw)
-            else:
-                step3_words.append("____" + punct)
-
-        vanishing.append({
-            "id": f"van_{sent['id']}",
-            "sentence_id": sent["id"],
-            "headword": card["headword"],
-            "level": sent["level"],
-            "step1_full": de,
-            "step2_no_frame": " ".join(step2_words),
-            "step3_anchors": " ".join(step3_words),
-            "uk": uk,
-            "audio_de_normal": sent.get("audio_de_normal", ""),
-            "grammar_tag": tag,
-        })
-
-        # 6. Кістяк речення (Skeleton Translation)
-        skel_parts: list[str] = []
-        for t in tokens:
-            p = t.get("popup") or {}
-            if p.get("type") == "noun":
-                skel_parts.append(f"[{p.get('singular_nom') or t['word']}]")
-            elif p.get("type") == "verb":
-                skel_parts.append(f"[{p.get('infinitive') or t['word']}]")
-            else:
-                skel_parts.append(f"[{t['word']}]")
-        skeleton.append({
-            "id": f"sk_{sent['id']}",
-            "sentence_id": sent["id"],
-            "headword": card["headword"],
-            "level": sent["level"],
-            "uk": uk,
-            "skeleton_hint": " · ".join(skel_parts) if skel_parts else card["headword"],
-            "full_de": de,
-            "tokens": tokens,
-            "audio_de_normal": sent.get("audio_de_normal", ""),
-            "audio_de_slow": sent.get("audio_de_slow", ""),
-            "grammar_tag": tag,
-            "notes": sent.get("complexity_notes", []),
-        })
-
-        # 7. Аудіо-зум
-        audio_zoom.append({
-            "id": f"az_{sent['id']}",
-            "sentence_id": sent["id"],
-            "headword": card["headword"],
-            "level": sent["level"],
-            "full_de": de,
-            "uk": uk,
-            "tokens": tokens,
-            "audio_de_normal": sent.get("audio_de_normal", ""),
-            "audio_de_slow": sent.get("audio_de_slow", ""),
-            "grammar_tag": tag,
-            "notes": sent.get("complexity_notes", []),
-        })
-
     collocations = _filter_static_items_by_cards(COLLOCATION_ITEMS, cards) if is_filtered_category else COLLOCATION_ITEMS
     remixes = _filter_static_items_by_cards(CONTEXT_REMIX_ITEMS, cards) if is_filtered_category else CONTEXT_REMIX_ITEMS
     minimal_pairs = _filter_static_items_by_cards(MINIMAL_PAIRS_ITEMS, cards) if is_filtered_category else MINIMAL_PAIRS_ITEMS
@@ -921,12 +842,9 @@ def build_context_exercises(
     raw_exercises = {
         "cloze_grammar": cloze_grammar,
         "cloze_audio": cloze_audio,
-        "cloze_collocation": collocations,
         "order_full": order_full,
         "order_clause": order_clause,
-        "vanishing": vanishing,
-        "skeleton": skeleton,
-        "audio_zoom": audio_zoom,
+        "cloze_collocation": collocations,
         "context_remix": remixes,
         "minimal_pairs": minimal_pairs,
         "synonyms_nuance": synonyms,

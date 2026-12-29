@@ -44,6 +44,7 @@ class Element {
   closest() { return new Element("input-row"); }
   insertAdjacentElement() {}
   appendChild(node) { this.children.push(node); return node; }
+  replaceChildren(...nodes) { this.children = [...nodes]; }
   focus() {}
   setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; }
 }
@@ -63,6 +64,11 @@ function makeApp() {
     },
     querySelectorAll() { return []; },
     createElement(tag) { return new Element(tag); },
+    createTextNode(text) {
+      const node = new Element("#text");
+      node.textContent = String(text ?? "");
+      return node;
+    },
   };
   const window = { DuApp: {} };
   const context = {
@@ -93,9 +99,10 @@ function makeApp() {
       today,
       state,
       activateTab,
+      renderCardStep,
       renderClozeStep,
-      renderSkeletonStep,
-      renderAudioZoomStep,
+      renderContextRemixStep,
+      renderSynonymNuanceStep,
       submitExerciseAnswer,
       isAnswerCorrect,
       compareGermanDraft,
@@ -172,9 +179,21 @@ test("a hint is recorded as used and schedules a tail retry", async () => {
   assert.equal(app.today.queue[1].isTail, true);
 });
 
-test("showing the Skeleton answer records a reveal as an incorrect attempt", async () => {
+test("showing the Context Remix answer records a reveal as an incorrect attempt", async () => {
   const { app, context } = makeApp();
-  const step = { id: "skeleton-1", kind: "exercise", exercise_key: "skeleton", item: { uk: "Я добре почуваюся.", full_de: "Ich fühle mich gut." } };
+  const step = {
+    id: "remix-1",
+    kind: "exercise",
+    exercise_key: "context_remix",
+    item: {
+      base_de: "Ich gebe dir meinen Schlüssel.",
+      base_uk: "Я даю тобі свій ключ.",
+      task: "Заміни підмет на «ти»",
+      template_tokens: ["Du", "___", "___", "___", "Schlüssel."],
+      answers: ["gibst", "mir", "deinen"],
+      target_de: "Du gibst mir deinen Schlüssel.",
+    },
+  };
   resetToday(app.today, step);
   let payload;
   context.fetch = async (_url, options) => {
@@ -182,43 +201,65 @@ test("showing the Skeleton answer records a reveal as an incorrect attempt", asy
     return { ok: true, json: async () => ({ item_state: { status: "failed" } }) };
   };
   const box = new Element("box");
-  app.renderSkeletonStep(box, step);
-  await box.querySelector("#today-sk-show").fire("click");
+  app.renderContextRemixStep(box, step);
+  await box.querySelector("#today-rmx-show").fire("click");
   await new Promise(setImmediate);
   assert.equal(payload.revealed, true);
   assert.equal(payload.is_correct, false);
-  assert.match(box.innerHTML, /Показати еталон/);
 });
 
-test("Skeleton diff marks changed words and blocks false clean success", async () => {
+test("UA->DE active card compares draft word-by-word and highlights mismatches", () => {
+  const { app } = makeApp();
+  const step = {
+    id: "card-uk-de",
+    kind: "card",
+    mode: "uk_to_de",
+    direction: "uk_to_de",
+    headword: "der Schlüssel",
+    translation: "ключ",
+    sentence: { de: "Wo ist mein Schlüssel?", uk: "Де мій ключ?" },
+    next_intervals: {},
+  };
+  resetToday(app.today, step);
+  app.today.draft = "wo ist meinen Schlüssel";
+  app.today.showAnswer = true;
+  const box = new Element("box");
+  app.renderCardStep(box, step);
+  assert.match(box.innerHTML, /Знайдено розбіжності/);
+  assert.match(box.innerHTML, /«meinen» замість «mein»/);
+  assert.equal(app.compareGermanDraft("Wo ist mein Schlüssel?", "Wo ist mein Schlüssel?").exact, true);
+});
+
+test("Synonyms step supports Enter submission and umlaut checking", async () => {
   const { app, context } = makeApp();
-  const step = { id: "skeleton-diff", kind: "exercise", exercise_key: "skeleton", item: { uk: "Я добре почуваюся.", full_de: "Ich fühle mich gut." } };
+  const step = {
+    id: "syn-12",
+    kind: "exercise",
+    exercise_key: "synonyms_nuance",
+    item: {
+      id: "syn_12",
+      cluster_title: "Негайно / Скоро / Пізніше",
+      prompt_de: "Ich habe gerade keine Zeit. Ich rufe dich [ ___ ] zurück.",
+      full_de: "Ich habe gerade keine Zeit. Ich rufe dich später zurück.",
+      uk: "Я зараз не маю часу. Передзвоню тобі пізніше.",
+      options: ["später", "sofort", "bald"],
+      answer: "später",
+    },
+  };
   resetToday(app.today, step);
   let payload;
   context.fetch = async (_url, options) => {
     payload = JSON.parse(options.body);
-    return { ok: true, json: async () => ({ item_state: { status: "failed" } }) };
+    return { ok: true, json: async () => ({ item_state: { status: "passed" } }) };
   };
   const box = new Element("box");
-  app.renderSkeletonStep(box, step);
-  box.querySelector("#today-sk-draft").value = "Ich fuhle mich gut.";
-  await box.querySelector("#today-sk-check").fire("click");
+  app.renderSynonymNuanceStep(box, step);
+  const input = box.querySelector("#today-syn-line").children.find((c) => c.id === "input");
+  input.value = "später";
+  await input.fire("keydown", { key: "Enter" });
   await new Promise(setImmediate);
-  assert.equal(payload.is_correct, false);
-  assert.equal(step._skeletonDiff.exact, false);
-  assert.equal(app.compareGermanDraft("Ich fühle mich gut.", "Ich fühle mich gut.").exact, true);
-});
-
-test("Audio Zoom slow playback advances the displayed step to 0.8x", () => {
-  const { app, context } = makeApp();
-  const step = { id: "zoom-1", item: { full_de: "Ich fühle mich gut.", audio_de_slow: "/audio/slow.mp3" } };
-  resetToday(app.today, step);
-  const box = new Element("box");
-  app.renderAudioZoomStep(box, step);
-  box.querySelector("#today-az-slow").fire("click");
-  assert.equal(step._zoomStep, 1);
-  assert.match(box.innerHTML, /Крок 1 · Слухай 0\.8x/);
-  assert.equal(context.__played[1], "de_slow");
+  assert.equal(payload.is_correct, true);
+  assert.equal(payload.revealed, false);
 });
 
 test("failed network save restores the submit button and keeps the step retryable", async () => {
