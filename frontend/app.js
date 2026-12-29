@@ -26,11 +26,37 @@ const state = {
     const saved = Number(localStorage.getItem("du_player_speed_v1"));
     return [1, 0.9, 0.8, 0.7].includes(saved) ? saved : 1.0;
   })(),
+  wordGapMs: (() => {
+    const saved = Number(localStorage.getItem("du_word_gap_ms_v1"));
+    return Number.isFinite(saved) && saved >= 0 && saved <= 2000 ? Math.round(saved) : 0;
+  })(),
 };
 
 function getPlayerSpeed() {
   const sp = Number(state.playerSpeed);
   return [1, 0.9, 0.8, 0.7].includes(sp) ? sp : 1.0;
+}
+
+function getWordGapMs() {
+  const n = Number(state.wordGapMs);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(2000, Math.round(n));
+}
+
+function buildSpacedAudioUrl(url, text, lang = "de-DE", slow = false, allowWordGap = true) {
+  if (!allowWordGap) return url;
+  const gap = getWordGapMs();
+  if (gap <= 0) return url;
+  if (!String(lang || "").toLowerCase().startsWith("de")) return url;
+  const clean = String(text || "").trim();
+  if (clean.split(/\s+/).filter(Boolean).length < 2) return url;
+  const params = new URLSearchParams({
+    text: clean,
+    gap_ms: String(gap),
+    slow: slow ? "true" : "false",
+  });
+  if (url) params.set("url", url);
+  return `/api/audio-spaced?${params.toString()}`;
 }
 
 function applyPlaybackRate(audio, slow = false) {
@@ -282,6 +308,19 @@ function bindUIEvents() {
       try { localStorage.setItem("du_player_speed_v1", String(state.playerSpeed)); } catch (_) {}
       applyPlaybackRate(state.currentAudio, state.currentAudioSlow);
     });
+  }
+  const wordGapInput = document.getElementById("player-word-gap-input");
+  if (wordGapInput) {
+    wordGapInput.value = String(getWordGapMs());
+    const syncWordGap = (clampField = false) => {
+      const raw = Number(wordGapInput.value);
+      const next = Number.isFinite(raw) ? Math.max(0, Math.min(2000, Math.round(raw))) : 0;
+      state.wordGapMs = next;
+      if (clampField) wordGapInput.value = String(next);
+      try { localStorage.setItem("du_word_gap_ms_v1", String(next)); } catch (_) {}
+    };
+    wordGapInput.addEventListener("input", () => syncWordGap(false));
+    wordGapInput.addEventListener("change", () => syncWordGap(true));
   }
   initDockCollapsedState();
 
@@ -874,14 +913,16 @@ function stopCurrentAudio() {
   }
 }
 
-async function playAudioUrl(url, fallbackText = "", fallbackLang = "de-DE", slow = false) {
+async function playAudioUrl(url, fallbackText = "", fallbackLang = "de-DE", slow = false, allowWordGap = true) {
   stopCurrentAudio();
   const request = state.audioRequest;
-  if (url) {
+  const targetUrl = buildSpacedAudioUrl(url, fallbackText, fallbackLang, slow, allowWordGap);
+  if (targetUrl) {
     return new Promise((resolve) => {
       state.currentAudioResolve = resolve;
       const audio = getGlobalAudioElement();
       state.currentAudio = audio;
+      let triedOriginalUrl = targetUrl === url || !url;
       let fallingBack = false;
 
       const finish = () => {
@@ -896,6 +937,16 @@ async function playAudioUrl(url, fallbackText = "", fallbackLang = "de-DE", slow
 
       const fallback = () => {
         if (request !== state.audioRequest || fallingBack) return;
+        if (!triedOriginalUrl && url) {
+          triedOriginalUrl = true;
+          audio.src = url;
+          applyPlaybackRate(audio, slow);
+          const retry = audio.play();
+          if (retry !== undefined) {
+            retry.catch(() => fallback());
+          }
+          return;
+        }
         fallingBack = true;
         audio.onended = null;
         audio.onerror = null;
@@ -904,7 +955,7 @@ async function playAudioUrl(url, fallbackText = "", fallbackLang = "de-DE", slow
       audio.onended = finish;
       audio.onerror = fallback;
 
-      audio.src = url;
+      audio.src = targetUrl;
       state.currentAudioSlow = Boolean(slow);
       applyPlaybackRate(audio, slow);
       const playPromise = audio.play();
@@ -941,6 +992,16 @@ async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false
     stopCurrentAudio();
   }
   const request = state.audioRequest;
+  const allowWordGap = !cleanLemma;
+  if (
+    allowWordGap &&
+    lang === "de" &&
+    getWordGapMs() > 0 &&
+    String(text || "").trim().split(/\s+/).filter(Boolean).length >= 2
+  ) {
+    await playAudioUrl("", text, "de-DE", slow, true);
+    return;
+  }
   try {
     const res = await fetch("/api/tts", {
       method: "POST",
@@ -950,7 +1011,7 @@ async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false
     const data = await res.json();
     if (request !== state.audioRequest) return;
     if (data.ok && data.url) {
-      await playAudioUrl(data.url, text, lang === "de" ? "de-DE" : "uk-UA", slow);
+      await playAudioUrl(data.url, text, lang === "de" ? "de-DE" : "uk-UA", slow, allowWordGap);
       return;
     }
   } catch (_) {}

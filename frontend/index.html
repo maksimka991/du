@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/styles.css?v=36" />
+  <link rel="stylesheet" href="/static/styles.css?v=37" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -15,7 +15,7 @@
         <span class="brand-badge">DE</span>
         <div>
           <h1 class="brand-title">Deutsch im Kontext</h1>
-          <p class="brand-subtitle">Слова в реченнях · 11 контекстних вправ · 10 граматичних розділів</p>
+          <p class="brand-subtitle">Слова в реченнях · 8 контекстних вправ · 10 граматичних розділів</p>
         </div>
       </div>
 
@@ -541,6 +541,32 @@
           </select>
         </div>
 
+        <div class="player-setting-item" title="Пауза між словами в німецьких реченнях у мілісекундах (0 = природна злита вимова)">
+          <label for="player-word-gap-input">Між словами:</label>
+          <input
+            type="number"
+            id="player-word-gap-input"
+            class="dock-input-ms"
+            list="word-gap-presets"
+            min="0"
+            max="2000"
+            step="50"
+            value="0"
+            aria-label="Пауза між словами в мілісекундах"
+          />
+          <span class="dock-unit">мс</span>
+          <datalist id="word-gap-presets">
+            <option value="0"></option>
+            <option value="100"></option>
+            <option value="200"></option>
+            <option value="300"></option>
+            <option value="450"></option>
+            <option value="600"></option>
+            <option value="800"></option>
+            <option value="1000"></option>
+          </datalist>
+        </div>
+
         <label class="dock-checkbox" title="Нескінченне повторення поточного списку по колу">
           <input type="checkbox" id="player-loop" checked />
           <span>🔁 По колу</span>
@@ -564,10 +590,10 @@
   </div>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=36"></script>
-  <script src="/static/modules/grammar_labs.js?v=36"></script>
-  <script src="/static/modules/vocab_radar.js?v=36"></script>
-  <script src="/static/modules/pip_and_export.js?v=36"></script>
-  <script src="/static/app.js?v=36"></script>
+  <script src="/static/modules/exercises_workbench.js?v=37"></script>
+  <script src="/static/modules/grammar_labs.js?v=37"></script>
+  <script src="/static/modules/vocab_radar.js?v=37"></script>
+  <script src="/static/modules/pip_and_export.js?v=37"></script>
+  <script src="/static/app.js?v=37"></script>
 </body>
 </html>
