@@ -383,8 +383,10 @@ window.DuApp = window.DuApp || {};
         });
         const actData = await actRes.json().catch(() => ({}));
         if (!actRes.ok) throw new Error(actData.detail || `HTTP ${actRes.status}`);
+        const autoCount = Number(actData.auto_translated_count || 0);
+        const autoNote = autoCount > 0 ? ` (🤖 ${autoCount} автопереклад)` : "";
         showVdbStatus(
-          `✅ Слово «${draft.word?.display_headword || headword}» додано в навчання (${actData.sentences_count || draft.sentences.length} реч.). Шукай його у вкладці «☀️ Сьогодні».`
+          `✅ Слово «${draft.word?.display_headword || headword}» додано в навчання (${actData.sentences_count || draft.sentences.length} реч.${autoNote}). Шукай його у вкладці «☀️ Сьогодні».`
         );
         await loadWords();
         window.DuApp.reloadCards?.();
@@ -433,6 +435,7 @@ window.DuApp = window.DuApp || {};
             <div class="vdb-modal-row">
               <input type="text" class="control-input vdb-sent-de" value="${esc(s.de)}" placeholder="Німецьке речення" />
               <input type="text" class="control-input vdb-sent-uk" value="${esc(s.uk || "")}" placeholder="Український переклад" />
+              ${s.uk_source === "auto" ? `<div class="vdb-form-sub">🤖 Машинний автопереклад — можеш підправити</div>` : ""}
               ${s.en ? `<div class="vdb-form-sub">EN: ${esc(s.en)}</div>` : ""}
               <input type="hidden" class="vdb-sent-level" value="${esc(s.level || "A2")}" />
             </div>`

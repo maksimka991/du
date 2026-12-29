@@ -10,8 +10,10 @@ from backend.pack import Pack
 from backend.storage import BASE_DIR, DATA_DIR, DEMO_DIR, prepare_storage
 from backend.srs import (
     DAY_MINUTES,
+    STANDALONE_EXERCISES,
     direction_group,
     exercise_group,
+    learning_day_str,
     next_review_label,
     step_after_success,
     step_back_on_error,
@@ -100,6 +102,7 @@ def init_db() -> None:
                 audio_de_normal TEXT DEFAULT '',
                 audio_de_slow TEXT DEFAULT '',
                 audio_uk TEXT DEFAULT '',
+                uk_source TEXT NOT NULL DEFAULT 'manual',
                 sort_order INTEGER DEFAULT 0,
                 FOREIGN KEY (card_id) REFERENCES cards(id) ON DELETE CASCADE
             );
@@ -284,6 +287,11 @@ def init_db() -> None:
             conn.execute(
                 "ALTER TABLE review_state ADD COLUMN preferred_direction TEXT NOT NULL DEFAULT 'de_to_uk'"
             )
+        sent_cols = {r["name"] for r in conn.execute("PRAGMA table_info(sentences)").fetchall()}
+        if "uk_source" not in sent_cols:
+            conn.execute(
+                "ALTER TABLE sentences ADD COLUMN uk_source TEXT NOT NULL DEFAULT 'manual'"
+            )
         ip_cols = {r["name"] for r in conn.execute("PRAGMA table_info(item_progress)").fetchall()}
         if "resolution_state" not in ip_cols:
             conn.execute(
@@ -292,10 +300,18 @@ def init_db() -> None:
             conn.execute(
                 "UPDATE item_progress SET resolution_state = 'error_pending' WHERE needs_review = 1"
             )
-        # Прибираємо застарілі борги вимкнених після дизлайків вправ (v0.6.3 / v0.6.8)
+        # Прибираємо застарілі борги, оцінки й логи вимкнених вправ (v0.6.3 / v0.6.8 / v0.6.10)
         placeholders_rm = ",".join("?" for _ in REMOVED_EXERCISE_TYPES)
         conn.execute(
             f"DELETE FROM item_progress WHERE exercise_type IN ({placeholders_rm})",
+            REMOVED_EXERCISE_TYPES,
+        )
+        conn.execute(
+            f"DELETE FROM exercise_ratings WHERE exercise_key IN ({placeholders_rm})",
+            REMOVED_EXERCISE_TYPES,
+        )
+        conn.execute(
+            f"DELETE FROM error_log WHERE exercise_type IN ({placeholders_rm})",
             REMOVED_EXERCISE_TYPES,
         )
         if rs_just_migrated:
@@ -1189,7 +1205,7 @@ def record_exercise_attempt(
     init_db()
     now_dt = datetime.now(timezone.utc)
     now_iso = now_dt.isoformat(timespec="seconds")
-    today = now_dt.date().isoformat()
+    today = learning_day_str(now_dt)
     used_hint = bool(used_hint)
     effective_ok = bool(is_correct) and not bool(revealed) and not used_hint
     same_screen = bool(same_screen_retry) or (
@@ -1302,7 +1318,7 @@ def record_exercise_attempt(
                 "next_due_at": next_due_iso,
             }
 
-        if norm_lemma:
+        if norm_lemma and exercise_type not in STANDALONE_EXERCISES:
             has_active_error = (
                 conn.execute(
                     "SELECT 1 FROM item_progress WHERE word_lemma = ? AND needs_review = 1 LIMIT 1",
@@ -1493,7 +1509,11 @@ def get_exercise_ratings() -> Dict[str, str]:
         rows = conn.execute(
             "SELECT exercise_key, rating FROM exercise_ratings ORDER BY exercise_key"
         ).fetchall()
-    return {str(r["exercise_key"]): str(r["rating"]) for r in rows}
+    return {
+        str(r["exercise_key"]): str(r["rating"])
+        for r in rows
+        if str(r["exercise_key"]) not in REMOVED_EXERCISE_TYPES
+    }
 
 
 def set_exercise_rating(exercise_key: str, rating: Optional[str]) -> Dict[str, str]:
@@ -1568,12 +1588,14 @@ def export_progress_payload() -> Dict[str, Any]:
                 FROM error_log ORDER BY created_at, id
                 """
             ).fetchall()
+            if str(r["exercise_type"] or "") not in REMOVED_EXERCISE_TYPES
         ]
         exercise_ratings = [
             dict(r)
             for r in conn.execute(
                 "SELECT exercise_key, rating, updated_at FROM exercise_ratings ORDER BY exercise_key"
             ).fetchall()
+            if str(r["exercise_key"] or "") not in REMOVED_EXERCISE_TYPES
         ]
         words = [
             dict(r)
@@ -1787,9 +1809,11 @@ def import_progress_payload(payload: Dict[str, Any]) -> Dict[str, int]:
                 stats["error_log"] += 1
 
             for row in backup_rows["exercise_ratings"]:
+                ex_key = str(row.get("exercise_key") or "").strip() if isinstance(row, dict) else ""
                 if (
                     not isinstance(row, dict)
-                    or not row.get("exercise_key")
+                    or not ex_key
+                    or ex_key in REMOVED_EXERCISE_TYPES
                     or str(row.get("rating")) not in {"like", "meh", "drop"}
                 ):
                     stats["skipped"] += 1

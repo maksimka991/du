@@ -9,6 +9,7 @@ from backend.srs import (
     direction_group,
     hard_interval,
     interval_label,
+    learning_day_str,
     next_review_label,
     review_good_interval,
     step_after_success,
@@ -38,7 +39,7 @@ def get_review_queue(
     (просте -> середнє -> складніше) залежно від кількості попередніх повторень цієї картки.
     """
     now = now or utc_now()
-    today = now.date().isoformat()
+    today = learning_day_str(now)
     limit_sql = f"LIMIT {int(limit)}" if limit is not None and int(limit) > 0 else ""
     with closing(get_connection()) as conn:
         due_cards = conn.execute(
@@ -145,7 +146,7 @@ def record_review(
     with closing(get_connection()) as conn, conn:
         conn.execute("BEGIN IMMEDIATE")
         now = utc_now()
-        today = now.date().isoformat()
+        today = learning_day_str(now)
         card_row = conn.execute(
             "SELECT headword FROM cards WHERE id = ? AND EXISTS (SELECT 1 FROM sentences WHERE card_id = cards.id LIMIT 1)",
             (card_id,),

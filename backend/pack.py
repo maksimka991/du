@@ -1,10 +1,29 @@
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError, field_validator
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 PackType = Literal["word_list", "grammar_topic"]
+
+_LEVEL_CANONICAL = {
+    "просте": "просте",
+    "середнє": "середнє",
+    "складніше": "складніше",
+    "a1": "A1",
+    "a2": "A2",
+    "b1": "B1",
+}
+
+
+def normalize_sentence_level(value: str) -> str:
+    cleaned = str(value or "").strip()
+    canonical = _LEVEL_CANONICAL.get(cleaned.lower())
+    if not canonical:
+        raise ValueError(
+            f"Непідтримуваний рівень '{cleaned}'. Дозволені лише просте / середнє / складніше або A1 / A2 / B1 (стеля ≤ B1)."
+        )
+    return canonical
 
 
 class Popup(BaseModel):
@@ -42,6 +61,11 @@ class Sentence(BaseModel):
     grammar_tags: list[str] = Field(default_factory=list)
     complexity_notes: list[str] = Field(default_factory=list)
     tokens: list[Token] = Field(default_factory=list)
+
+    @field_validator("level")
+    @classmethod
+    def validate_level(cls, v: str) -> str:
+        return normalize_sentence_level(v)
 
 
 class Card(BaseModel):

@@ -70,6 +70,33 @@ class TTSVoicesTests(unittest.TestCase):
             self.assertTrue(url.endswith(".wav"))
             self.assertTrue((audio_dir / Path(url).name).is_file())
 
+    def test_mp3_exporter_handles_piper_wav_tracks_safely(self):
+        import io
+        import wave
+        from backend import mp3_exporter
+
+        with tempfile.TemporaryDirectory() as td:
+            audio_dir = Path(td)
+            wav_path = audio_dir / "piper_sample.wav"
+            buf = io.BytesIO()
+            with wave.open(buf, "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(b"\x00\x00" * 3200)
+            wav_path.write_bytes(buf.getvalue())
+
+            with patch.object(tts_service, "AUDIO_DIR", audio_dir):
+                # 1. Без ffmpeg WAV не повинен склеюватися сирими RIFF-байтами у битий MP3
+                with patch("backend.mp3_exporter.shutil.which", return_value=None):
+                    self.assertEqual(mp3_exporter._read_track("/audio/piper_sample.wav"), b"")
+
+                # 2. З ffmpeg WAV конвертується у валідний MP3 (без RIFF-заголовка)
+                if mp3_exporter.shutil.which("ffmpeg"):
+                    converted = mp3_exporter._read_track("/audio/piper_sample.wav")
+                    self.assertTrue(len(converted) > 100)
+                    self.assertFalse(converted.startswith(b"RIFF"))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,4 +1,6 @@
 import random
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Optional
 
@@ -14,6 +16,38 @@ def silence_bytes(seconds: float) -> bytes:
     return SILENT_MP3_FRAME_24MS * frames
 
 
+def _convert_wav_to_mp3_bytes(filepath: Path) -> bytes:
+    """Конвертує локальний WAV (напр. Piper Eva K) у сумісний 24kHz/48kbps Mono MP3."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return b""
+    try:
+        proc = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-v",
+                "error",
+                "-i",
+                str(filepath),
+                "-ar",
+                "24000",
+                "-ac",
+                "1",
+                "-b:a",
+                "48k",
+                "-f",
+                "mp3",
+                "pipe:1",
+            ],
+            capture_output=True,
+            check=True,
+            timeout=15,
+        )
+        return proc.stdout if len(proc.stdout) > 100 else b""
+    except Exception:
+        return b""
+
+
 def _read_track(audio_url: str) -> bytes:
     if not audio_url:
         return b""
@@ -21,7 +55,13 @@ def _read_track(audio_url: str) -> bytes:
     filepath: Path = tts_service.AUDIO_DIR / filename
     if not filepath.is_file():
         return b""
-    return filepath.read_bytes()
+    raw = filepath.read_bytes()
+    if not raw:
+        return b""
+    # Захист від сирого склеювання WAV (Piper) з MP3-кадрами тиші
+    if filepath.suffix.lower() == ".wav" or raw.startswith(b"RIFF"):
+        return _convert_wav_to_mp3_bytes(filepath)
+    return raw
 
 
 def build_mp3_lesson(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from contextlib import closing
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -15,12 +16,18 @@ from backend.database import (
     init_db,
     sync_master_vocabulary,
 )
+from backend.pack import normalize_sentence_level
 from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
 from backend.translate_service import fill_missing_uk_translations
 from backend.vocab_parser import clean_spoken_lemma, normalize_lemma
 
 SOLUTION_PACK_CATEGORY = "📖 Із мого словника"
 WORD_TOKEN_RE = re.compile(r"[A-Za-zÄÖÜäöüß\-]+")
+SEPARABLE_PREFIXES = (
+    "zusammen", "zurück", "weiter", "vorbei", "heraus", "herein", "hinaus", "hinein",
+    "teil", "fern", "fest", "nach", "weg", "los", "mit", "vor", "aus", "ein", "auf",
+    "her", "hin", "ab", "an", "zu",
+)
 
 
 class ActivationNeedsDraft(ValueError):
@@ -121,9 +128,11 @@ def _pick_diverse_sentences(results: list[dict[str, Any]], limit: int = 3) -> li
 
 
 def _sentence_payload(item: dict[str, Any]) -> dict[str, Any]:
+    uk = (item.get("uk") or "").strip()
     return {
         "de": (item.get("de") or "").strip(),
-        "uk": (item.get("uk") or "").strip(),
+        "uk": uk,
+        "uk_source": item.get("uk_source") or ("tatoeba" if uk else ""),
         "en": (item.get("en") or "").strip(),
         "level": item.get("level") or "A2",
         "popularity": int(item.get("popularity") or 0),
@@ -293,51 +302,85 @@ def _pos_tag_for_row(row: dict[str, Any]) -> str:
     return mpos
 
 
+def _extract_separable_parts(word: dict[str, Any]) -> tuple[str, set[str]]:
+    """Для відокремлюваного дієслова (напр. aufstehen) повертає (prefix, stem_forms)."""
+    spoken, extra_forms, _ = _match_meta_for_word(word)
+    raw = re.sub(r"\[[^\]]*\]", "", str(spoken or word.get("lemma") or ""))
+    raw = clean_spoken_lemma(raw)
+    toks = [t.lower() for t in WORD_TOKEN_RE.findall(raw) if t.lower() not in {"sich", "s"}]
+    if not toks:
+        return "", set()
+    base = toks[0]
+    if not (base.endswith("en") or base.endswith("n")) or len(base) < 6:
+        return "", set()
+    for pref in SEPARABLE_PREFIXES:
+        if base.startswith(pref) and len(base) - len(pref) >= 4:
+            rest = base[len(pref):]
+            stems: set[str] = {rest}
+            if rest.endswith("en") and len(rest) >= 5:
+                stems.add(rest[:-2])
+                stems.add(rest[:-1])
+            elif rest.endswith("n") and len(rest) >= 4:
+                stems.add(rest[:-1])
+            for ef in extra_forms:
+                ef_clean = re.sub(r"\[[^\]]*\]", "", str(ef or ""))
+                for et in WORD_TOKEN_RE.findall(ef_clean):
+                    el = et.lower()
+                    if el == pref or len(el) < 3 or el in {"hat", "ist", "sich", "er", "sie", "es", "du"}:
+                        continue
+                    stems.add(el)
+                    if len(el) >= 5:
+                        stems.add(el[: max(4, len(el) - 1)])
+            return pref, stems
+    return "", set()
+
+
 def _tokenize_for_word_sentence(conn, de_text: str, focus_word: dict[str, Any]) -> list[dict[str, Any]]:
     by_form = _build_word_lookup(conn)
     focus_forms = _build_focus_forms(focus_word)
     focus_row = dict(focus_word)
     focus_row["popup_json"] = focus_word.get("popup_json") or focus_word.get("popup") or ""
+    sent_tokens = WORD_TOKEN_RE.findall(de_text)
+    lower_sent = [t.lower() for t in sent_tokens]
+
+    # Перевіряємо відокремлюване дієслово в рамці: напр. «Ich stehe jeden Tag früh auf.»
+    sep_prefix, sep_stems = _extract_separable_parts(focus_word)
+    sep_stem_indices: set[int] = set()
+    sep_prefix_idx: Optional[int] = None
+    if sep_prefix and sep_stems and sep_prefix in lower_sent:
+        candidate_stems = {
+            idx for idx, low in enumerate(lower_sent)
+            if low != sep_prefix and _token_matches_forms(low, sep_stems)
+        }
+        if candidate_stems:
+            sep_stem_indices = candidate_stems
+            # Беремо останнє входження відокремлюваного префікса в реченні (позиція рамки в кінці)
+            sep_prefix_idx = len(lower_sent) - 1 - lower_sent[::-1].index(sep_prefix)
+
     tokens: list[dict[str, Any]] = []
-    focus_highlighted = False
-    for token_str in WORD_TOKEN_RE.findall(de_text):
+    for idx, token_str in enumerate(sent_tokens):
         low = token_str.lower()
-        row = by_form.get(low)
-        is_focus = False
-        if row is None and _token_matches_forms(low, focus_forms):
+        is_sep_part = idx in sep_stem_indices or (sep_prefix_idx is not None and idx == sep_prefix_idx)
+        if is_sep_part:
             row = focus_row
-            is_focus = True
-        elif row is not None:
-            row_lemma = normalize_lemma(row.get("spoken_lemma") or row.get("lemma") or "")
-            if row_lemma == normalize_lemma(focus_word.get("spoken_lemma") or focus_word.get("lemma") or ""):
-                is_focus = True
+        else:
+            row = by_form.get(low)
+            if row is None and _token_matches_forms(low, focus_forms):
+                row = focus_row
         if row is None:
             continue
-        if is_focus:
-            focus_highlighted = True
-        tokens.append(
-            {
-                "word": token_str,
-                "lemma": row.get("lemma") or low,
-                "pos": _pos_tag_for_row(row),
-                "context_role": f"Слово з твого словника: {row.get('translation', '')}",
-                "popup": _popup_for_row(row),
-            }
-        )
-    if not focus_highlighted:
-        # Фолбек: гарантовано підсвічуємо хоча б одне слово з речення,
-        # щоб контекстні вправи завжди мали цільовий токен.
-        shown = WORD_TOKEN_RE.findall(de_text)
-        if shown:
-            tokens.append(
-                {
-                    "word": shown[0],
-                    "lemma": focus_word.get("lemma") or shown[0].lower(),
-                    "pos": _pos_tag_for_row(focus_row),
-                    "context_role": f"Слово з твого словника: {focus_word.get('translation', '')}",
-                    "popup": _popup_for_row(focus_row),
-                }
-            )
+        tok_payload: dict[str, Any] = {
+            "word": token_str,
+            "lemma": row.get("lemma") or low,
+            "pos": _pos_tag_for_row(row),
+            "context_role": f"Слово з твого словника: {row.get('translation', '')}",
+            "popup": _popup_for_row(row),
+        }
+        if is_sep_part:
+            tok_payload["frame_id"] = "sep_1"
+        tokens.append(tok_payload)
+    # ЖОДНОГО фальшивого фолбека на shown[0]: якщо цільового слова немає в реченні,
+    # не приписуємо його лему першому випадковому слову (напр. «Ich»).
     return tokens
 
 
@@ -349,15 +392,19 @@ def _validate_explicit_sentences(sentences: list[dict[str, Any]]) -> list[dict[s
             de = str(item.get("de") or "").strip()
             uk = str(item.get("uk") or "").strip()
             level = str(item.get("level") or "A2").strip() or "A2"
+            uk_source = str(item.get("uk_source") or "manual").strip() or "manual"
         else:
-            de, uk, level = "", "", "A2"
+            de, uk, level, uk_source = "", "", "A2", "manual"
         if not de or not uk:
             continue
+        level = normalize_sentence_level(level)
+        if uk_source not in {"tatoeba", "auto", "manual", "pack"}:
+            uk_source = "manual"
         key = de.casefold()
         if key in seen:
             continue
         seen.add(key)
-        cleaned.append({"de": de, "uk": uk, "level": level})
+        cleaned.append({"de": de, "uk": uk, "level": level, "uk_source": uk_source})
         if len(cleaned) >= 10:
             break
     if not cleaned:
@@ -461,15 +508,16 @@ def activate_word(
             sid = conn.execute(
                 """
                 INSERT INTO sentences (
-                    card_id, level, de, uk, source,
+                    card_id, level, de, uk, uk_source, source,
                     grammar_tags_json, complexity_notes_json, tokens_json, sort_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     card_id,
                     item.get("level") or "A2",
                     item["de"],
                     item["uk"],
+                    item.get("uk_source") or "manual",
                     "📖 Слово зі словника",
                     json.dumps(["Слово зі словника"], ensure_ascii=False),
                     json.dumps(notes, ensure_ascii=False),
@@ -502,11 +550,17 @@ def activate_word(
         "sentence_ids": sentence_ids,
         "word_lemma": word["lemma"],
         "sentences_count": len(sentence_ids),
+        "auto_translated_count": sum(1 for s in chosen if s.get("uk_source") == "auto"),
         "tts_pending": bool(generate_tts and sentence_ids),
     }
 
 
-def activate_batch(limit: int = 5, generate_tts: bool = True, max_scan: int = 0) -> dict[str, Any]:
+def activate_batch(
+    limit: int = 5,
+    generate_tts: bool = True,
+    max_scan: int = 0,
+    max_translate_budget_sec: float = 12.0,
+) -> dict[str, Any]:
     init_db()
     safe_limit = max(1, min(int(limit or 5), 10))
     status = get_tatoeba_status()
@@ -531,8 +585,11 @@ def activate_batch(limit: int = 5, generate_tts: bool = True, max_scan: int = 0)
 
     activated: list[dict[str, Any]] = []
     skipped = 0
+    started = time.monotonic()
     for row in candidates:
         if len(activated) >= safe_limit:
+            break
+        if time.monotonic() - started > max_translate_budget_sec and activated:
             break
         try:
             res = activate_word(

@@ -578,7 +578,10 @@ function createSentenceBlock(card, sent) {
       </div>
     </div>
     <div class="sentence-de"></div>
-    <div class="sentence-uk">${escapeHtml(sent.uk)}</div>
+    <div class="sentence-uk">
+      ${escapeHtml(sent.uk)}
+      ${sent.uk_source === "auto" ? `<span class="grammar-tag-pill" title="Український переклад згенеровано автоматично (DE → UK)">🤖 авто</span>` : ""}
+    </div>
     <details class="complexity-details" ${state.expandAllNotes ? "open" : ""}>
       <summary class="complexity-summary">
         <span class="complexity-arrow">▶</span>
@@ -3086,7 +3089,8 @@ window.DuApp.playSingleTTS = (text, lang = "de", slow = false, cleanLemma = fals
   playSingleTTS(text, lang, slow, cleanLemma, false);
 window.DuApp.playUrlOrTts = async function (url, fallbackText, lang = "de", slow = false) {
   if (state.isPlayingPodcast) stopPodcastPlayback();
-  if (url) {
+  const customVoice = lang === "de" && getPlayerVoice() !== "auto";
+  if (!customVoice && url) {
     await playAudioUrl(url, fallbackText, lang === "de" ? "de-DE" : "uk-UA", slow);
   } else {
     await playSingleTTS(fallbackText, lang, slow, false, false);

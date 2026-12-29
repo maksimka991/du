@@ -236,6 +236,9 @@ class WordActivationTests(LibraryTestCase):
                 act = self.client.post(f"/api/words/{word['id']}/activate", json={"generate_tts": False})
                 self.assertEqual(act.status_code, 200, act.text)
                 self.assertEqual(len(act.json()["sentence_ids"]), 3)
+                self.assertEqual(act.json()["auto_translated_count"], 3)
+                saved_cards = self.client.get("/api/cards", params={"search": "allerdings"}).json()["cards"]
+                self.assertTrue(all(s.get("uk_source") == "auto" for s in saved_cards[0]["sentences"]))
 
             # Offline fallback: if translator returns "", mode degrades gracefully to "draft"
             other_word = self._word("Bahnhof")
@@ -258,6 +261,61 @@ class WordActivationTests(LibraryTestCase):
                 offline_draft = self.client.get(f"/api/words/{other_word['id']}/draft-card").json()
                 self.assertEqual(offline_draft["mode"], "draft")
                 self.assertEqual(len(offline_draft["sentences"]), 3)
+
+    def test_separable_verb_tokenization_and_no_fake_first_word_fallback(self):
+        self.client.post("/api/words/sync")
+        aufstehen = self._word("aufstehen")
+
+        # 1. Відокремлюване дієслово у рамці: «Ich stehe jeden Tag früh auf.»
+        act_sep = self.client.post(
+            f"/api/words/{aufstehen['id']}/activate",
+            json={
+                "generate_tts": False,
+                "sentences": [
+                    {
+                        "de": "Ich stehe jeden Tag früh auf.",
+                        "uk": "Я встаю щодня рано.",
+                        "level": "A1",
+                    }
+                ],
+            },
+        )
+        self.assertEqual(act_sep.status_code, 200, act_sep.text)
+        cards = self.client.get("/api/cards", params={"search": "aufstehen"}).json()["cards"]
+        tokens = cards[0]["sentences"][0]["tokens"]
+        by_word = {t["word"]: t for t in tokens}
+        self.assertIn("stehe", by_word)
+        self.assertIn("auf", by_word)
+        self.assertEqual(by_word["stehe"]["lemma"], aufstehen["lemma"])
+        self.assertEqual(by_word["auf"]["lemma"], aufstehen["lemma"])
+        self.assertEqual(by_word["stehe"].get("frame_id"), "sep_1")
+        self.assertEqual(by_word["auf"].get("frame_id"), "sep_1")
+        # Перше слово «Ich» НЕ має отримати фальшиву лему «aufstehen»
+        if "Ich" in by_word:
+            self.assertNotEqual(by_word["Ich"]["lemma"], aufstehen["lemma"])
+
+        # 2. Речення БЕЗ цільового слова — жодного фальшивого фокус-токена на першому слові
+        bahnhof = self._word("Bahnhof")
+        act_miss = self.client.post(
+            f"/api/words/{bahnhof['id']}/activate",
+            json={
+                "generate_tts": False,
+                "sentences": [
+                    {
+                        "de": "Das Wetter ist heute angenehm.",
+                        "uk": "Погода сьогодні приємна.",
+                        "level": "A1",
+                    }
+                ],
+            },
+        )
+        self.assertEqual(act_miss.status_code, 200, act_miss.text)
+        b_cards = self.client.get("/api/cards", params={"search": "Bahnhof"}).json()["cards"]
+        b_tokens = b_cards[0]["sentences"][0]["tokens"]
+        self.assertFalse(
+            any(t["word"] == "Das" and t["lemma"] == bahnhof["lemma"] for t in b_tokens),
+            f"Фальшивий фолбек на першому слові не має спрацьовувати: {b_tokens}",
+        )
 
 
 if __name__ == "__main__":

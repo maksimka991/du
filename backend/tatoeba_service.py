@@ -597,6 +597,7 @@ def search_tatoeba(
                     "en": row["en_text"],
                     "popularity": pop,
                     "level": row["level_est"],
+                    "level_is_estimated": True,
                     "word_count": wc,
                     "overlap_words": overlap[:5],
                     "score": round(score, 2),

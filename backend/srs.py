@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import date, datetime, timedelta, timezone
+import os
+import re
+
 DAY_MINUTES = 24 * 60
 STAGE_INTERVALS = {
     0: 0,
@@ -13,15 +17,52 @@ STAGE_INTERVALS = {
 MAX_MASTERED_INTERVAL = 60 * DAY_MINUTES
 
 # Групи глибини володіння словом (1 — впізнавання карткою, 2 — форма/контекст, 3 — порядок/перебудова, 4 — активне мовлення UA→DE)
+# Статичні синоніми (synonyms_nuance) ведуть власний item_progress і не змінюють mastery_stage окремої картки побічно.
+STANDALONE_EXERCISES = {"synonyms_nuance"}
+
 STAGE_GROUP_EXERCISES = {
     1: set(),
-    2: {"cloze_grammar", "cloze_audio", "cloze_collocation", "minimal_pairs", "synonyms_nuance"},
+    2: {"cloze_grammar", "cloze_audio", "cloze_collocation", "minimal_pairs"},
     3: {"order_full", "order_clause", "context_remix"},
     4: set(),
 }
 EXERCISE_GROUPS = {
     ex: group for group, names in STAGE_GROUP_EXERCISES.items() for ex in names
 }
+
+_UTC_OFFSET_RE = re.compile(r"^UTC([+-])(\d{1,2})(?::?(\d{2}))?$", re.IGNORECASE)
+
+
+def _resolve_learning_tz():
+    tz_name = os.getenv("DU_TIMEZONE", "").strip()
+    if not tz_name:
+        return None
+    if tz_name.upper() in {"UTC", "Z"}:
+        return timezone.utc
+    m = _UTC_OFFSET_RE.match(tz_name)
+    if m:
+        sign = 1 if m.group(1) == "+" else -1
+        hours = int(m.group(2))
+        mins = int(m.group(3) or 0)
+        return timezone(timedelta(hours=sign * hours, minutes=sign * mins))
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(tz_name)
+    except Exception:
+        return None
+
+
+def learning_date(now: datetime) -> date:
+    """Повертає календарну дату навчального дня за локальним часом користувача (або DU_TIMEZONE)."""
+    if now.tzinfo is None:
+        now = now.replace(tzinfo=timezone.utc)
+    tz = _resolve_learning_tz()
+    return now.astimezone(tz).date() if tz is not None else now.astimezone().date()
+
+
+def learning_day_str(now: datetime) -> str:
+    return learning_date(now).isoformat()
 
 
 def exercise_group(exercise_type: str) -> int:

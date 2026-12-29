@@ -619,3 +619,28 @@ class ProgressAndZashkvarTests(LibraryTestCase):
         self.assertFalse(stale_mp3.exists())
         with closing(database.get_connection()) as conn:
             self.assertIsNone(conn.execute("SELECT 1 FROM audio_cache WHERE cache_key = 'stale_cached_sent'").fetchone())
+
+    def test_removed_exercise_ratings_filtered_in_api_export_and_import(self):
+        database.set_exercise_rating("cloze_grammar", "like")
+        with closing(database.get_connection()) as conn, conn:
+            conn.execute(
+                "INSERT OR REPLACE INTO exercise_ratings (exercise_key, rating, updated_at) VALUES ('skeleton', 'drop', '2026-01-01T00:00:00+00:00')"
+            )
+        ratings = self.client.get("/api/exercise-ratings").json()["ratings"]
+        self.assertIn("cloze_grammar", ratings)
+        self.assertNotIn("skeleton", ratings)
+
+        exported = self.client.get("/api/progress/export").json()
+        exported_keys = {r["exercise_key"] for r in exported["exercise_ratings"]}
+        self.assertIn("cloze_grammar", exported_keys)
+        self.assertNotIn("skeleton", exported_keys)
+
+        # Імпорт старого бекапу з видаленими ключами ігнорує їх
+        exported["exercise_ratings"].append(
+            {"exercise_key": "vanishing", "rating": "drop", "updated_at": "2026-01-01T00:00:00+00:00"}
+        )
+        imp = self.client.post("/api/progress/import", json=exported)
+        self.assertEqual(imp.status_code, 200, imp.text)
+        ratings_after = self.client.get("/api/exercise-ratings").json()["ratings"]
+        self.assertIn("cloze_grammar", ratings_after)
+        self.assertNotIn("vanishing", ratings_after)

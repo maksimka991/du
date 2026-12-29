@@ -18,7 +18,7 @@ from backend.exercise_engine import (
 )
 from backend.grammar_catalog import GRAMMAR_LABS
 from backend.review import get_review_queue
-from backend.srs import exercise_group, interval_label
+from backend.srs import exercise_group, interval_label, learning_date
 from backend.vocab_parser import normalize_lemma
 
 
@@ -144,7 +144,7 @@ def get_today_counts(now: Optional[datetime] = None) -> dict[str, Any]:
 
 def _build_forecast(now: datetime) -> dict[str, Any]:
     now_iso = now.isoformat(timespec="seconds")
-    today = now.date()
+    today = learning_date(now)
     counts_by_date: dict[Any, int] = {}
     with closing(get_connection()) as conn:
         card_rows = conn.execute(
@@ -166,7 +166,7 @@ def _build_forecast(now: datetime) -> dict[str, Any]:
         dt = _parse_iso(row[0])
         if not dt:
             continue
-        day = dt.date()
+        day = learning_date(dt)
         if today < day <= today + timedelta(days=7):
             counts_by_date[day] = counts_by_date.get(day, 0) + 1
 
