@@ -193,6 +193,72 @@ class WordActivationTests(LibraryTestCase):
         self.assertEqual(len(calls), 41)
         sync_mock.assert_called_once()
 
+    def test_activate_word_auto_translates_popular_de_without_tatoeba_uk(self):
+        self.client.post("/api/words/sync")
+        word = self._word("allerdings")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deu = root / "deu.tsv"
+            ukr = root / "ukr.tsv"
+            links = root / "links.csv"
+            db_path = root / "tatoeba.db"
+            # 3 popular German sentences with ZERO Ukrainian translations in Tatoeba
+            deu.write_text(
+                "\n".join(
+                    [
+                        "1\tdeu\tAllerdings habe ich kein Geld.",
+                        "2\tdeu\tAllerdings ist das heute nicht mein Problem.",
+                        "3\tdeu\tAllerdings kann ich heute Abend leider wirklich nicht zu dir kommen.",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            ukr.write_text("", encoding="utf-8")
+            links.write_text("1\t901\n1\t902\n2\t903\n2\t904\n3\t905\n3\t906\n", encoding="utf-8")
+            tatoeba_service.build_tatoeba_index_from_files(
+                deu_path=deu, ukr_path=ukr, links_path=links, db_path=db_path, min_popularity=1
+            )
+
+            with (
+                patch.object(tatoeba_service, "TATOEBA_DB_PATH", db_path),
+                patch(
+                    "backend.translate_service.translate_de_to_uk",
+                    side_effect=lambda txt, **_: f"УКР: {txt}",
+                ),
+            ):
+                draft = self.client.get(f"/api/words/{word['id']}/draft-card").json()
+                self.assertEqual(draft["mode"], "auto")
+                self.assertEqual(draft["auto_translated_count"], 3)
+                self.assertTrue(all(s["uk"].startswith("УКР: ") for s in draft["sentences"]))
+
+                act = self.client.post(f"/api/words/{word['id']}/activate", json={"generate_tts": False})
+                self.assertEqual(act.status_code, 200, act.text)
+                self.assertEqual(len(act.json()["sentence_ids"]), 3)
+
+            # Offline fallback: if translator returns "", mode degrades gracefully to "draft"
+            other_word = self._word("Bahnhof")
+            with (
+                patch.object(tatoeba_service, "TATOEBA_DB_PATH", db_path),
+                patch.object(
+                    word_activation,
+                    "_tatoeba_candidates",
+                    return_value=(
+                        True,
+                        [
+                            {"de": "Wo ist der Bahnhof?", "uk": "", "en": "Where is the station?", "popularity": 27, "score": 12.0, "word_count": 4, "level": "A1"},
+                            {"de": "Ich gehe jetzt zum Bahnhof.", "uk": "", "en": "I go to the station.", "popularity": 15, "score": 11.0, "word_count": 5, "level": "A1"},
+                            {"de": "Wie komme ich am schnellsten zum Bahnhof?", "uk": "", "en": "How do I get to the station?", "popularity": 12, "score": 10.5, "word_count": 7, "level": "A2"},
+                        ],
+                    ),
+                ),
+                patch("backend.translate_service.translate_de_to_uk", return_value=""),
+            ):
+                offline_draft = self.client.get(f"/api/words/{other_word['id']}/draft-card").json()
+                self.assertEqual(offline_draft["mode"], "draft")
+                self.assertEqual(len(offline_draft["sentences"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

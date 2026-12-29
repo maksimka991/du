@@ -204,6 +204,59 @@ class TatoebaServiceTests(unittest.TestCase):
             self.assertEqual(res_allerdings["results"][0]["level"], "A1")
             self.assertEqual(res_allerdings["results"][0]["de"], "Allerdings habe ich kein Geld.")
 
+    def test_frequency_first_beats_uk_translation_and_penalizes_old_spelling(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            deu = root / "deu.tsv"
+            ukr = root / "ukr.tsv"
+            links = root / "links.csv"
+            db_path = root / "tatoeba.db"
+
+            deu.write_text(
+                "\n".join(
+                    [
+                        "1\tdeu\tWann ist die Hochzeit genau?",
+                        "2\tdeu\tDie Frau weint vor der Hochzeit.",
+                        "3\tdeu\tIch weiß, daß die Hochzeit bald ist.",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            ukr.write_text(
+                "\n".join(
+                    [
+                        "102\tukr\tЖінка плаче перед весіллям.",
+                        "103\tukr\tЯ знаю, що весілля скоро.",
+                    ]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            # Sentence 1 has NO UK translation, but high popularity (15 links)
+            link_rows = [f"1\t{9000 + i}" for i in range(15)]
+            # Sentence 2 has UK translation, low popularity (2 links)
+            link_rows += ["2\t102", "2\t8001"]
+            # Sentence 3 has old spelling "daß" and UK translation (4 links)
+            link_rows += ["3\t103", "3\t8101", "3\t8102", "3\t8103"]
+            links.write_text("\n".join(link_rows) + "\n", encoding="utf-8")
+
+            tatoeba_service.build_tatoeba_index_from_files(
+                deu_path=deu,
+                ukr_path=ukr,
+                links_path=links,
+                db_path=db_path,
+                min_popularity=1,
+            )
+
+            res = tatoeba_service.search_tatoeba("Hochzeit", max_level="B1", db_path=db_path)
+            self.assertEqual(len(res["results"]), 3)
+            # Most popular German phrase MUST rank #1 even without Ukrainian translation
+            self.assertEqual(res["results"][0]["de"], "Wann ist die Hochzeit genau?")
+            self.assertEqual(res["results"][0]["uk"], "")
+            # Old pre-1996 spelling "daß" must rank last
+            self.assertEqual(res["results"][-1]["de"], "Ich weiß, daß die Hochzeit bald ist.")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -16,6 +16,7 @@ from backend.database import (
     sync_master_vocabulary,
 )
 from backend.tatoeba_service import get_tatoeba_status, search_tatoeba
+from backend.translate_service import fill_missing_uk_translations
 from backend.vocab_parser import clean_spoken_lemma, normalize_lemma
 
 SOLUTION_PACK_CATEGORY = "📖 Із мого словника"
@@ -88,9 +89,10 @@ def _pick_diverse_sentences(results: list[dict[str, Any]], limit: int = 3) -> li
         unique.append(item)
     if not unique:
         return []
+    # Ранжування суто за частотністю/якістю німецької фрази (без перекосу в бік наявності UK)
     ordered = sorted(
         unique,
-        key=lambda r: (1 if (r.get("uk") or "").strip() else 0, float(r.get("score") or 0), int(r.get("popularity") or 0)),
+        key=lambda r: (float(r.get("score") or 0), int(r.get("popularity") or 0)),
         reverse=True,
     )
     buckets = [(0, 7), (8, 10), (11, 999)]
@@ -147,20 +149,19 @@ def _tatoeba_candidates(word: dict[str, Any], limit: int = 20) -> tuple[bool, li
     return True, list(res.get("results") or [])
 
 
-def get_word_activate_draft(word_id: int) -> Optional[dict[str, Any]]:
+def get_word_activate_draft(word_id: int, *, auto_translate: bool = True) -> Optional[dict[str, Any]]:
     init_db()
     word = get_word_by_id(word_id)
     if not word:
         return None
-    ready, results = _tatoeba_candidates(word, limit=20)
+    ready, results = _tatoeba_candidates(word, limit=24)
     with_uk = [r for r in results if (r.get("uk") or "").strip()]
     existing_card_id = _find_existing_card(word)
-    if ready and len(with_uk) >= 3:
-        sentences = [_sentence_payload(x) for x in _pick_diverse_sentences(with_uk, 3)]
-        mode = "auto"
-    elif ready and results:
-        sentences = [_sentence_payload(x) for x in _pick_diverse_sentences(results, 3)]
-        mode = "draft"
+    if ready and results:
+        picked = [_sentence_payload(x) for x in _pick_diverse_sentences(results, 3)]
+        sentences = fill_missing_uk_translations(picked) if auto_translate else picked
+        all_have_uk = len(sentences) >= 3 and all((s.get("uk") or "").strip() for s in sentences)
+        mode = "auto" if all_have_uk else "draft"
     else:
         sentences = []
         mode = "draft"
@@ -170,6 +171,7 @@ def get_word_activate_draft(word_id: int) -> Optional[dict[str, Any]]:
         "tatoeba_ready": ready,
         "auto_available": mode == "auto",
         "uk_ready_count": len(with_uk),
+        "auto_translated_count": sum(1 for s in sentences if s.get("uk_auto_translated")),
         "sentences": sentences,
         "existing_card_id": existing_card_id,
         "already_active": existing_card_id is not None,

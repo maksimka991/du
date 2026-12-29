@@ -65,6 +65,11 @@ B2_PLUS_MARKERS = {
 
 # Sentences with generic Tatoeba placeholder names get a gentle ranking penalty
 PLACEHOLDER_NAMES_RE = re.compile(r"\b(Tom|Toms|Maria|Marias|Mary|Marys|Sami|Samis|Layla)\b")
+# Pre-1996 German spelling penalty so modern "dass / muss / wusste" ranks ahead
+OLD_SPELLING_RE = re.compile(
+    r"\b(daß|muß|mußt|mußte|mußten|wußte|wußten|läßt|paßt|faßt|haßt|fluß|schluß|kuß|nuß|bißchen|bewußt)\b",
+    re.IGNORECASE,
+)
 
 WORD_TOKEN_RE = re.compile(r"[A-Za-zÄÖÜäöüß]+")
 BAD_CHARS_RE = re.compile(r"(https?://|www\.|[@#\[\]{}<>|\\=_^~*])")
@@ -501,7 +506,7 @@ def search_tatoeba(
         WHERE deu_fts MATCH ?
           AND d.level_est IN ({{levels}})
           {"AND d.has_uk = 1" if uk_only else ""}
-        ORDER BY d.has_uk DESC, d.popularity DESC
+        ORDER BY d.popularity DESC
         LIMIT 240
     """
     sql = base_sql.format(levels=placeholders)
@@ -555,20 +560,21 @@ def search_tatoeba(
         lower_tokens = [t.lower() for t in tokens]
         overlap = sorted({t for t in lower_tokens if t in vocab_set and t not in query_lower_set and len(t) >= 4})
 
-        # Popularity (log scale so 50 translations beats 2, without completely drowning out UK translations)
+        # Frequency-first ranking: популярність німецької фрази є головним сигналом,
+        # наявність перекладу — лише мікро-тайбрейкер (відсутній UK автоперекладається при активації).
         pop = int(row["popularity"])
-        score = math.log1p(pop) * 2.4
+        score = math.log1p(pop) * 3.2
         if row["has_uk"]:
-            score += 4.0
+            score += 0.35
         elif row["en_text"]:
-            score += 1.0
+            score += 0.15
 
         # Sweet spot length for everyday spoken German: 5..11 words
         wc = int(row["word_count"])
         if 5 <= wc <= 11:
-            score += 1.5
+            score += 1.4
         elif wc < 4:
-            score -= 0.8
+            score -= 0.7
 
         # Cross-pollination bonus: sentence contains other words from user's dictionary
         score += min(len(overlap), 3) * 0.9
@@ -576,6 +582,10 @@ def search_tatoeba(
         # Gentle penalty for repetitive Tatoeba "Tom / Maria" template sentences
         if PLACEHOLDER_NAMES_RE.search(text):
             score -= 3.2
+
+        # Penalty for outdated pre-1996 German spelling (daß, muß, wußte...)
+        if OLD_SPELLING_RE.search(text):
+            score -= 2.5
 
         scored.append(
             (
