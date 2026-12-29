@@ -28,10 +28,7 @@ from backend.database import (
 )
 from backend.tts_service import (
     AUDIO_DIR,
-    build_spaced_audio,
     cleanup_orphan_audio_files,
-    resolve_voice_for_audio_url,
-    synthesize_articulated,
     synthesize_text,
     generate_missing_audio_all,
     VOICE_DE_MALE,
@@ -641,38 +638,6 @@ async def api_tts_single(req: OnDemandTTSRequest):
     try:
         url = await synthesize_text(clean_text, voice=voice, rate=rate, clean_lemma=req.clean_lemma)
         return {"ok": True, "url": url}
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
-
-@app.get("/api/audio-spaced")
-async def api_audio_spaced(
-    text: str = Query(..., min_length=1, max_length=600),
-    gap_ms: int = Query(250, ge=0, le=2000),
-    slow: bool = Query(False),
-    url: Optional[str] = Query(None),
-):
-    clean_text = text.strip()
-    if not clean_text:
-        raise HTTPException(status_code=400, detail="Порожній текст для озвучки.")
-    voice = resolve_voice_for_audio_url(url)
-    rate = "-22%" if slow else "+0%"
-    try:
-        if gap_ms <= 0 or len(clean_text.split()) < 2:
-            normal_url = await synthesize_text(clean_text, voice=voice, rate=rate)
-            filepath = AUDIO_DIR / normal_url.rsplit("/", 1)[-1]
-            return Response(
-                content=filepath.read_bytes(),
-                media_type="audio/mpeg",
-                headers={"Cache-Control": "public, max-age=3600"},
-            )
-        mp3_path, boundaries = await synthesize_articulated(clean_text, voice=voice, rate=rate)
-        audio_bytes, media_type = build_spaced_audio(mp3_path, boundaries, gap_ms)
-        return Response(
-            content=audio_bytes,
-            media_type=media_type,
-            headers={"Cache-Control": "public, max-age=3600"},
-        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
