@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/styles.css?v=35" />
+  <link rel="stylesheet" href="/static/styles.css?v=36" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -531,6 +531,16 @@
           </select>
         </div>
 
+        <div class="player-setting-item">
+          <label for="player-speed-select">Швидкість:</label>
+          <select id="player-speed-select" class="dock-select dock-select-sm" title="Швидкість відтворення озвучки">
+            <option value="1" selected>1.0x</option>
+            <option value="0.9">0.9x</option>
+            <option value="0.8">0.8x</option>
+            <option value="0.7">0.7x</option>
+          </select>
+        </div>
+
         <label class="dock-checkbox" title="Нескінченне повторення поточного списку по колу">
           <input type="checkbox" id="player-loop" checked />
           <span>🔁 По колу</span>
@@ -554,10 +564,10 @@
   </div>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=35"></script>
-  <script src="/static/modules/grammar_labs.js?v=35"></script>
-  <script src="/static/modules/vocab_radar.js?v=35"></script>
-  <script src="/static/modules/pip_and_export.js?v=35"></script>
-  <script src="/static/app.js?v=35"></script>
+  <script src="/static/modules/exercises_workbench.js?v=36"></script>
+  <script src="/static/modules/grammar_labs.js?v=36"></script>
+  <script src="/static/modules/vocab_radar.js?v=36"></script>
+  <script src="/static/modules/pip_and_export.js?v=36"></script>
+  <script src="/static/app.js?v=36"></script>
 </body>
 </html>

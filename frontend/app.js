@@ -20,8 +20,29 @@ const state = {
   podcastAbortController: null,
   currentAudio: null,
   currentAudioResolve: null,
+  currentAudioSlow: false,
   audioRequest: 0,
+  playerSpeed: (() => {
+    const saved = Number(localStorage.getItem("du_player_speed_v1"));
+    return [1, 0.9, 0.8, 0.7].includes(saved) ? saved : 1.0;
+  })(),
 };
+
+function getPlayerSpeed() {
+  const sp = Number(state.playerSpeed);
+  return [1, 0.9, 0.8, 0.7].includes(sp) ? sp : 1.0;
+}
+
+function applyPlaybackRate(audio, slow = false) {
+  if (!audio) return;
+  const sp = getPlayerSpeed();
+  try {
+    audio.preservesPitch = true;
+    audio.mozPreservesPitch = true;
+    audio.webkitPreservesPitch = true;
+  } catch (_) {}
+  audio.playbackRate = slow ? Math.min(1.0, sp / 0.8) : sp;
+}
 
 // Шаблони для швидкого вибору граматичних підтем у конструкторі
 const GRAMMAR_PRESETS = {
@@ -252,6 +273,16 @@ function bindUIEvents() {
   document.getElementById("btn-next").addEventListener("click", () => skipPodcastTrack(1));
   document.getElementById("btn-dock-collapse")?.addEventListener("click", () => setDockCollapsed(true));
   document.getElementById("btn-dock-expand")?.addEventListener("click", () => setDockCollapsed(false));
+  const speedSelect = document.getElementById("player-speed-select");
+  if (speedSelect) {
+    speedSelect.value = String(getPlayerSpeed());
+    speedSelect.addEventListener("change", () => {
+      const next = Number(speedSelect.value);
+      state.playerSpeed = [1, 0.9, 0.8, 0.7].includes(next) ? next : 1.0;
+      try { localStorage.setItem("du_player_speed_v1", String(state.playerSpeed)); } catch (_) {}
+      applyPlaybackRate(state.currentAudio, state.currentAudioSlow);
+    });
+  }
   initDockCollapsedState();
 
   // Гарячі клавіші (Пробіл / Стрілки — лише на вкладці Картки, щоб не заважати у вправах)
@@ -874,7 +905,8 @@ async function playAudioUrl(url, fallbackText = "", fallbackLang = "de-DE", slow
       audio.onerror = fallback;
 
       audio.src = url;
-      audio.playbackRate = 1.0;
+      state.currentAudioSlow = Boolean(slow);
+      applyPlaybackRate(audio, slow);
       const playPromise = audio.play();
       if (playPromise !== undefined) {
         playPromise.catch((err) => {
@@ -895,7 +927,7 @@ function fallbackBrowserTTS(text, lang = "de-DE", slow = false) {
     }
     const utter = new SpeechSynthesisUtterance(text);
     utter.lang = lang;
-    utter.rate = slow ? 0.78 : 1.0;
+    utter.rate = slow ? Math.min(0.78, getPlayerSpeed()) : getPlayerSpeed();
     utter.onend = () => resolve();
     utter.onerror = () => resolve();
     window.speechSynthesis.speak(utter);
