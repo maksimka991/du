@@ -1,7 +1,10 @@
 import asyncio
 import hashlib
+import io
+import wave
 from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 from uuid import uuid4
 import edge_tts
 
@@ -10,21 +13,97 @@ from backend.storage import DATA_DIR, prepare_storage
 from backend.vocab_parser import clean_spoken_lemma
 
 AUDIO_DIR = DATA_DIR / "audio"
+PIPER_MODELS_DIR = DATA_DIR / "piper_models"
 
-VOICE_DE_MALE = "de-DE-ConradNeural"
-VOICE_DE_FEMALE = "de-DE-KatjaNeural"
+# Реальні окремі голоси Microsoft Edge Neural (de-DE) та автономний локальний Piper
+VOICE_DE_MALE = "de-DE-ChristophNeural"
+VOICE_DE_FEMALE = "de-DE-TanjaNeural"
+VOICE_DE_PIPER_EVA = "piper:de_DE-eva_k-x_low"
 VOICE_UK = "uk-UA-OstapNeural"
+
+VOICE_PRESETS: dict[str, str] = {
+    "edge_tanja": VOICE_DE_FEMALE,
+    "edge_christoph": VOICE_DE_MALE,
+    "piper_eva": VOICE_DE_PIPER_EVA,
+}
+
+_PIPER_VOICE_CACHE: dict[str, object] = {}
+
+
+def resolve_de_voice(voice_preset: str | None = None, *, fallback_voice: str = VOICE_DE_FEMALE) -> str:
+    if not voice_preset or voice_preset == "auto":
+        return fallback_voice
+    return VOICE_PRESETS.get(voice_preset, fallback_voice)
+
+
+def _get_piper_models_dir() -> Path:
+    return AUDIO_DIR.parent / "piper_models"
+
+
+def _load_piper_voice(model_name: str):
+    model_path = _get_piper_models_dir() / f"{model_name}.onnx"
+    cache_key = str(model_path)
+    cached = _PIPER_VOICE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    from piper_tts import PiperVoice
+
+    if not model_path.is_file():
+        raise FileNotFoundError(
+            f"Локальна модель Piper '{model_name}' не знайдена у {_get_piper_models_dir()}."
+        )
+    voice = PiperVoice.load(str(model_path))
+    _PIPER_VOICE_CACHE[cache_key] = voice
+    return voice
+
+
+def _synthesize_piper_wav_bytes(text: str, model_name: str, rate: str) -> bytes:
+    import numpy as np
+    from piper_tts import SynthesisConfig
+
+    voice = _load_piper_voice(model_name)
+    # Знижена дисперсія (noise_scale=0.45, noise_w_scale=0.25) дає стабільно чітку дикцію без випадкового «проковтування»
+    length_scale = 1.36 if rate.startswith("-") else 1.12
+    cfg = SynthesisConfig(
+        length_scale=length_scale,
+        noise_scale=0.45,
+        noise_w_scale=0.25,
+        sentence_silence=0.30,
+    )
+    chunks = list(voice.synthesize(text, cfg))
+    if not chunks:
+        raise ValueError("Piper не згенерував аудіо.")
+    sr = voice.config.sample_rate
+    gap = np.zeros(int(sr * 0.30), dtype=np.float32)
+    parts = []
+    for idx, ch in enumerate(chunks):
+        if idx > 0:
+            parts.append(gap)
+        parts.append(ch.audio_float_array)
+    pcm = (np.clip(np.concatenate(parts), -1.0, 1.0) * 32767.0).astype(np.int16)
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sr)
+        wf.writeframes(pcm.tobytes())
+    return buf.getvalue()
+
+
+def _is_piper_eva_available() -> bool:
+    return (_get_piper_models_dir() / "de_DE-eva_k-x_low.onnx").is_file()
 
 
 def get_audio_filename(text: str, voice: str, rate: str) -> str:
+    ext = "wav" if voice.startswith("piper:") else "mp3"
     key = f"{voice}|{rate}|{text.strip()}"
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:20]
-    return f"{digest}.mp3"
+    return f"{digest}.{ext}"
 
 
 async def synthesize_text(
     text: str,
-    voice: str = VOICE_DE_MALE,
+    voice: str = VOICE_DE_FEMALE,
     rate: str = "+0%",
     *,
     force: bool = False,
@@ -48,21 +127,45 @@ async def synthesize_text(
                     INSERT OR IGNORE INTO audio_cache (cache_key, text, lang, voice, rate, url, created_at)
                     VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
-                    (filename[:-4], clean_text, lang, voice, rate, url, now),
+                    (Path(filename).stem, clean_text, lang, voice, rate, url, now),
                 )
         except Exception:
             pass
         return url
 
-    temporary = AUDIO_DIR / f".{uuid4().hex}.part"
-    try:
-        communicate = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate)
-        await communicate.save(str(temporary))
-        if temporary.stat().st_size <= 200:
-            raise ValueError("Отримано неповний MP3")
-        temporary.replace(filepath)
-    finally:
-        temporary.unlink(missing_ok=True)
+    if voice.startswith("piper:"):
+        model_name = voice.split(":", 1)[1]
+        wav_bytes = await asyncio.to_thread(_synthesize_piper_wav_bytes, clean_text, model_name, rate)
+        temporary = AUDIO_DIR / f".{uuid4().hex}.part"
+        try:
+            temporary.write_bytes(wav_bytes)
+            if temporary.stat().st_size <= 200:
+                raise ValueError("Отримано неповний WAV")
+            temporary.replace(filepath)
+        finally:
+            temporary.unlink(missing_ok=True)
+    else:
+        temporary = AUDIO_DIR / f".{uuid4().hex}.part"
+        try:
+            communicate = edge_tts.Communicate(text=clean_text, voice=voice, rate=rate)
+            await communicate.save(str(temporary))
+            if temporary.stat().st_size <= 200:
+                raise ValueError("Отримано неповний MP3")
+            temporary.replace(filepath)
+        except Exception:
+            temporary.unlink(missing_ok=True)
+            # Автономний резерв для Oracle Cloud: якщо Edge недоступний для DE — підхоплюємо локальну Piper Eva K
+            if voice.startswith("de-") and _is_piper_eva_available():
+                return await synthesize_text(
+                    clean_text,
+                    voice=VOICE_DE_PIPER_EVA,
+                    rate=rate,
+                    force=force,
+                    clean_lemma=False,
+                )
+            raise
+        finally:
+            temporary.unlink(missing_ok=True)
 
     try:
         now = datetime.now().isoformat(timespec="seconds")
@@ -73,7 +176,7 @@ async def synthesize_text(
                 INSERT OR REPLACE INTO audio_cache (cache_key, text, lang, voice, rate, url, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                (filename[:-4], clean_text, lang, voice, rate, url, now),
+                (Path(filename).stem, clean_text, lang, voice, rate, url, now),
             )
     except Exception:
         pass

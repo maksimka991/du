@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Deutsch im Kontext — Навчальний комбайн слів і граматики</title>
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg" />
-  <link rel="stylesheet" href="/static/styles.css?v=36" />
+  <link rel="stylesheet" href="/static/styles.css?v=38" />
 </head>
 <body data-ui-theme="v2">
   <!-- Верхня панель навігації + Перемикач 3 інтерфейсів -->
@@ -15,7 +15,7 @@
         <span class="brand-badge">DE</span>
         <div>
           <h1 class="brand-title">Deutsch im Kontext</h1>
-          <p class="brand-subtitle">Слова в реченнях · 11 контекстних вправ · 10 граматичних розділів</p>
+          <p class="brand-subtitle">Слова в реченнях · 8 контекстних вправ · 10 граматичних розділів</p>
         </div>
       </div>
 
@@ -541,6 +541,16 @@
           </select>
         </div>
 
+        <div class="player-setting-item">
+          <label for="player-voice-select">Голос:</label>
+          <select id="player-voice-select" class="dock-select dock-select-sm" title="Голос німецької озвучки (Edge або автономний локальний Piper)">
+            <option value="auto" selected>🔄 Авто (Tanja + Christoph)</option>
+            <option value="edge_tanja">👩 Tanja (Edge)</option>
+            <option value="edge_christoph">👨 Christoph (Edge)</option>
+            <option value="piper_eva">🖥️ Eva K (Piper локально)</option>
+          </select>
+        </div>
+
         <label class="dock-checkbox" title="Нескінченне повторення поточного списку по колу">
           <input type="checkbox" id="player-loop" checked />
           <span>🔁 По колу</span>
@@ -564,10 +574,10 @@
   </div>
 
   <audio id="global-audio-player" preload="auto"></audio>
-  <script src="/static/modules/exercises_workbench.js?v=36"></script>
-  <script src="/static/modules/grammar_labs.js?v=36"></script>
-  <script src="/static/modules/vocab_radar.js?v=36"></script>
-  <script src="/static/modules/pip_and_export.js?v=36"></script>
-  <script src="/static/app.js?v=36"></script>
+  <script src="/static/modules/exercises_workbench.js?v=38"></script>
+  <script src="/static/modules/grammar_labs.js?v=38"></script>
+  <script src="/static/modules/vocab_radar.js?v=38"></script>
+  <script src="/static/modules/pip_and_export.js?v=38"></script>
+  <script src="/static/app.js?v=38"></script>
 </body>
 </html>

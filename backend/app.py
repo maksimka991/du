@@ -29,8 +29,10 @@ from backend.database import (
 from backend.tts_service import (
     AUDIO_DIR,
     cleanup_orphan_audio_files,
+    resolve_de_voice,
     synthesize_text,
     generate_missing_audio_all,
+    VOICE_DE_FEMALE,
     VOICE_DE_MALE,
     VOICE_UK,
 )
@@ -128,6 +130,7 @@ class OnDemandTTSRequest(BaseModel):
     lang: Literal["de", "uk"] = "de"
     slow: bool = False
     clean_lemma: bool = False
+    voice: Literal["auto", "edge_tanja", "edge_christoph", "piper_eva"] = "auto"
 
 
 class ReviewRequest(BaseModel):
@@ -633,11 +636,11 @@ async def api_tts_single(req: OnDemandTTSRequest):
     clean_text = req.text.strip()
     if not clean_text:
         raise HTTPException(status_code=400, detail="Порожній текст для озвучки.")
-    voice = VOICE_DE_MALE if req.lang == "de" else VOICE_UK
+    voice = resolve_de_voice(req.voice, fallback_voice=VOICE_DE_FEMALE) if req.lang == "de" else VOICE_UK
     rate = "-22%" if req.slow else "+0%"
     try:
         url = await synthesize_text(clean_text, voice=voice, rate=rate, clean_lemma=req.clean_lemma)
-        return {"ok": True, "url": url}
+        return {"ok": True, "url": url, "voice": voice}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -26,11 +26,20 @@ const state = {
     const saved = Number(localStorage.getItem("du_player_speed_v1"));
     return [1, 0.9, 0.8, 0.7].includes(saved) ? saved : 1.0;
   })(),
+  playerVoice: (() => {
+    const saved = localStorage.getItem("du_player_voice_v1") || "auto";
+    return ["auto", "edge_tanja", "edge_christoph", "piper_eva"].includes(saved) ? saved : "auto";
+  })(),
 };
 
 function getPlayerSpeed() {
   const sp = Number(state.playerSpeed);
   return [1, 0.9, 0.8, 0.7].includes(sp) ? sp : 1.0;
+}
+
+function getPlayerVoice() {
+  const v = String(state.playerVoice || "auto");
+  return ["auto", "edge_tanja", "edge_christoph", "piper_eva"].includes(v) ? v : "auto";
 }
 
 function applyPlaybackRate(audio, slow = false) {
@@ -281,6 +290,15 @@ function bindUIEvents() {
       state.playerSpeed = [1, 0.9, 0.8, 0.7].includes(next) ? next : 1.0;
       try { localStorage.setItem("du_player_speed_v1", String(state.playerSpeed)); } catch (_) {}
       applyPlaybackRate(state.currentAudio, state.currentAudioSlow);
+    });
+  }
+  const voiceSelect = document.getElementById("player-voice-select");
+  if (voiceSelect) {
+    voiceSelect.value = getPlayerVoice();
+    voiceSelect.addEventListener("change", () => {
+      const next = voiceSelect.value;
+      state.playerVoice = ["auto", "edge_tanja", "edge_christoph", "piper_eva"].includes(next) ? next : "auto";
+      try { localStorage.setItem("du_player_voice_v1", state.playerVoice); } catch (_) {}
     });
   }
   initDockCollapsedState();
@@ -942,10 +960,12 @@ async function playSingleTTS(text, lang = "de", slow = false, cleanLemma = false
   }
   const request = state.audioRequest;
   try {
+    const body = { text, lang, slow, clean_lemma: cleanLemma };
+    if (lang === "de") body.voice = getPlayerVoice();
     const res = await fetch("/api/tts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text, lang, slow, clean_lemma: cleanLemma }),
+      body: JSON.stringify(body),
     });
     const data = await res.json();
     if (request !== state.audioRequest) return;
@@ -963,14 +983,15 @@ async function playSentenceAudio(sent, kind = "de_normal", fromPodcast = false) 
   if (!fromPodcast && state.isPlayingPodcast) {
     stopPodcastPlayback();
   }
+  const customVoice = getPlayerVoice() !== "auto";
   if (kind === "de_normal") {
-    if (sent.audio_de_normal) {
+    if (!customVoice && sent.audio_de_normal) {
       await playAudioUrl(sent.audio_de_normal, sent.de, "de-DE", false);
     } else {
       await playSingleTTS(sent.de, "de", false, false, fromPodcast);
     }
   } else if (kind === "de_slow") {
-    if (sent.audio_de_slow) {
+    if (!customVoice && sent.audio_de_slow) {
       await playAudioUrl(sent.audio_de_slow, sent.de, "de-DE", true);
     } else {
       await playSingleTTS(sent.de, "de", true, false, fromPodcast);
